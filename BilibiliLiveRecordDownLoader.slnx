@@ -14,9 +14,9 @@
   <Folder Name="/src/">
     <Project Path="src/BilibiliLiveRecordDownLoader.Application.Contracts/BilibiliLiveRecordDownLoader.Application.Contracts.csproj" />
     <Project Path="src/BilibiliLiveRecordDownLoader.Application/BilibiliLiveRecordDownLoader.Application.csproj" />
-    <Project Path="src/BilibiliLiveRecordDownLoader.Configuration/BilibiliLiveRecordDownLoader.Configuration.csproj" />
     <Project Path="src/BilibiliLiveRecordDownLoader.Domain.Shared/BilibiliLiveRecordDownLoader.Domain.Shared.csproj" />
     <Project Path="src/BilibiliLiveRecordDownLoader.Domain/BilibiliLiveRecordDownLoader.Domain.csproj" />
+    <Project Path="src/BilibiliLiveRecordDownLoader.Infrastructure/BilibiliLiveRecordDownLoader.Infrastructure.csproj" />
     <Project Path="src/BilibiliLiveRecordDownLoader.ViewModels/BilibiliLiveRecordDownLoader.ViewModels.csproj" />
     <Project Path="src/BilibiliLiveRecordDownLoader.Views/BilibiliLiveRecordDownLoader.Views.csproj" />
   </Folder>

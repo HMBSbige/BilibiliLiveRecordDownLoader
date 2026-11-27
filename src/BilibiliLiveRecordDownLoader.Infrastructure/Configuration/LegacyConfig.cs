@@ -1,6 +1,6 @@
 using BilibiliLive.Enums;
 
-namespace BilibiliLiveRecordDownLoader.Configuration;
+namespace BilibiliLiveRecordDownLoader.Infrastructure.Configuration;
 
 // 3.x 的 WPF 版：属性名和类里的一样，枚举写成数字，等于默认值的不写；没写的项除画质外两边默认值相同
 // 3.x 没写 Qn 是原画；导入后按没写画质处理，用现在的默认画质

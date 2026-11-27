@@ -31,13 +31,13 @@ flowchart TD
     Desktop["Desktop"] --> Views["Views"]
 
     Views --> Application["Application"]
-    Views --> Configuration["Configuration"]
+    Views --> Infrastructure["Infrastructure"]
     Views --> ViewModels["ViewModels"]
 
     Application --> ApplicationContracts["Application.Contracts"]
     Application --> Domain["Domain"]
     Application --> MediaToolkit["MediaToolkit"]
-    Configuration --> Domain
+    Infrastructure --> Domain
     ViewModels --> ApplicationContracts
 
     ApplicationContracts --> DomainShared["Domain.Shared"]

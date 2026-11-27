@@ -1,5 +1,5 @@
 using BilibiliLiveRecordDownLoader.Application;
-using BilibiliLiveRecordDownLoader.Configuration;
+using BilibiliLiveRecordDownLoader.Infrastructure.Configuration;
 
 namespace BilibiliLiveRecordDownLoader.Views;
 

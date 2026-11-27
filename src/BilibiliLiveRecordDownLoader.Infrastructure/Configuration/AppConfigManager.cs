@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Encodings.Web;
 using System.Text.Json.Serialization.Metadata;
 
-namespace BilibiliLiveRecordDownLoader.Configuration;
+namespace BilibiliLiveRecordDownLoader.Infrastructure.Configuration;
 
 internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions> storageOptions, TimeProvider timeProvider, ILogger<AppConfigManager> logger) : IAppConfigManager, IDisposable, IAsyncDisposable
 {

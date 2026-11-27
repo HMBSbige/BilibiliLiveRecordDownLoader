@@ -1,6 +1,6 @@
 using BilibiliLiveRecordDownLoader.Domain.Shared.Recording;
 
-namespace BilibiliLiveRecordDownLoader.Configuration;
+namespace BilibiliLiveRecordDownLoader.Infrastructure.Configuration;
 
 // 写成 qn；4.0 把画质存成枚举名，也要能读
 internal sealed class StreamQualityJsonConverter : JsonConverter<StreamQuality>

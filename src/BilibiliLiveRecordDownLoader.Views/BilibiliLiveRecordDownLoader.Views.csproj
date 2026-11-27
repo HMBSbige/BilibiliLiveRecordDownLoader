@@ -20,7 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\BilibiliLiveRecordDownLoader.Application\BilibiliLiveRecordDownLoader.Application.csproj" />
-    <ProjectReference Include="..\BilibiliLiveRecordDownLoader.Configuration\BilibiliLiveRecordDownLoader.Configuration.csproj" />
+    <ProjectReference Include="..\BilibiliLiveRecordDownLoader.Infrastructure\BilibiliLiveRecordDownLoader.Infrastructure.csproj" />
     <ProjectReference Include="..\BilibiliLiveRecordDownLoader.ViewModels\BilibiliLiveRecordDownLoader.ViewModels.csproj" />
   </ItemGroup>
 </Project>

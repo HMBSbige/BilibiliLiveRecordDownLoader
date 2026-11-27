@@ -1,4 +1,4 @@
-namespace BilibiliLiveRecordDownLoader.Configuration;
+namespace BilibiliLiveRecordDownLoader.Infrastructure.Configuration;
 
 [JsonSerializable(typeof(AppConfig))]
 [JsonSourceGenerationOptions
