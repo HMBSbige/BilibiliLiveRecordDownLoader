@@ -6,6 +6,7 @@ using BilibiliLiveRecordDownLoader.ViewModels.Platform;
 using BilibiliLiveRecordDownLoader.Views;
 using Microsoft.Extensions.DependencyInjection;
 using ReactiveUI.Primitives.Signals;
+using System.Globalization;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests;
 
@@ -65,7 +66,7 @@ public sealed class CompositionTest
 		services.AddSingleton<ILogStore, LogStoreStub>();
 		services.AddSingleton<SystemStub>();
 		services.AddSingleton<IThemeService>(static provider => provider.GetRequiredService<SystemStub>());
-		services.AddSingleton<ISystemLanguageService>(static provider => provider.GetRequiredService<SystemStub>());
+		services.AddSingleton<ILanguageService>(static provider => provider.GetRequiredService<SystemStub>());
 
 		return services;
 	}
@@ -97,11 +98,15 @@ public sealed class CompositionTest
 		}
 	}
 
-	private sealed class SystemStub : IThemeService, ISystemLanguageService
+	private sealed class SystemStub : IThemeService, ILanguageService
 	{
 		public IObservable<string> PreferredLanguage { get; } = Signal.Return(string.Empty);
 
 		public void Apply(AppTheme theme)
+		{
+		}
+
+		public void Apply(CultureInfo uiCulture, CultureInfo formatCulture)
 		{
 		}
 	}

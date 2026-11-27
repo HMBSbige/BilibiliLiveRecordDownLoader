@@ -1,6 +1,6 @@
 namespace BilibiliLiveRecordDownLoader.ViewModels;
 
-public sealed partial class AccountViewModel : ViewModelBase
+public sealed partial class AccountViewModel : ViewModelBase, ILoginPrompt
 {
 	internal static readonly TimeSpan AutoCheckInterval = TimeSpan.FromHours(1);
 
@@ -107,8 +107,13 @@ public sealed partial class AccountViewModel : ViewModelBase
 		await RefreshStatusAsync(cancellationToken);
 	}
 
+	Task ILoginPrompt.ShowQrCodeLoginAsync(CancellationToken cancellationToken)
+	{
+		return QrCodeLoginAsync(cancellationToken);
+	}
+
 	[ReactiveCommand]
-	internal async Task QrCodeLoginAsync(CancellationToken cancellationToken)
+	private async Task QrCodeLoginAsync(CancellationToken cancellationToken)
 	{
 		if (!await _dialogs.ShowAsync(new QrCodeLoginViewModel(_accountAppService)))
 		{

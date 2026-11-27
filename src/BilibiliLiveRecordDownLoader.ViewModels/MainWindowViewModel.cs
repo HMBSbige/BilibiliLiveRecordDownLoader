@@ -10,9 +10,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 	private readonly IAutoStartService _autoStart;
 	private bool _startupTasksStarted;
 
-	public MainWindowViewModel(DialogHostViewModel dialogs, IApplicationShell shell, IAppLifecycleService lifecycle, ISettingsAppService settingsAppService, IRoomAppService roomAppService, IBackgroundTaskAppService backgroundTasks, IAutoStartService autoStart)
+	public MainWindowViewModel(DialogHostViewModel dialogs, RoomListViewModel rooms, TaskListViewModel tasks, MediaToolsViewModel tools, LogViewModel logs, AccountViewModel account, SettingsViewModel settings, IApplicationShell shell, IAppLifecycleService lifecycle, ISettingsAppService settingsAppService, IRoomAppService roomAppService, IBackgroundTaskAppService backgroundTasks, IAutoStartService autoStart)
 	{
 		Dialogs = dialogs;
+		Rooms = rooms;
+		Tasks = tasks;
+		Tools = tools;
+		Logs = logs;
+		Account = account;
+		Settings = settings;
 		_shell = shell;
 		_lifecycle = lifecycle;
 		_settingsAppService = settingsAppService;
@@ -29,21 +35,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 			.Keep(static isToolsPage => isToolsPage)
 			.Subscribe(_ => Tools.RefreshFFmpegStatus())
 			.DisposeWith(Disposables);
+
+		rooms.AccountPageRequested
+			.Subscribe(_ => Navigate(MainPage.Account))
+			.DisposeWith(Disposables);
 	}
 
 	public DialogHostViewModel Dialogs { get; }
 
-	public RoomListViewModel Rooms => field ??= AppLocator.Current.GetRequiredService<RoomListViewModel>();
+	public RoomListViewModel Rooms { get; }
 
-	public TaskListViewModel Tasks => field ??= AppLocator.Current.GetRequiredService<TaskListViewModel>();
+	public TaskListViewModel Tasks { get; }
 
-	public MediaToolsViewModel Tools => field ??= AppLocator.Current.GetRequiredService<MediaToolsViewModel>();
+	public MediaToolsViewModel Tools { get; }
 
-	public LogViewModel Logs => field ??= AppLocator.Current.GetRequiredService<LogViewModel>();
+	public LogViewModel Logs { get; }
 
-	public AccountViewModel Account => field ??= AppLocator.Current.GetRequiredService<AccountViewModel>();
+	public AccountViewModel Account { get; }
 
-	public SettingsViewModel Settings => field ??= AppLocator.Current.GetRequiredService<SettingsViewModel>();
+	public SettingsViewModel Settings { get; }
 
 	[Reactive]
 	public partial bool IsInitialized { get; private set; }
@@ -119,7 +129,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 		Logs.StartMonitoring();
 		Tools.RefreshFFmpegStatus();
 		Account.StartAutoCheck();
-		Settings.Update.StartAutoCheck();
+		Settings.StartAutoCheck();
 	}
 
 	[ReactiveCommand]

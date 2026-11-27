@@ -28,7 +28,7 @@ public sealed class RoomQualityDisplayTest
 	private static RoomListViewModel CreateList(FakeRoomAppService rooms, IObservable<string?> cookie)
 	{
 		PlatformStub platform = new();
-		RoomListViewModel viewModel = new(new DialogHostViewModel(), rooms, new SettingsAppService(new FakeConfigManager()), new FakeDanmakuAppService(), platform, platform, new RecordingNotifications(), TimeProvider.System);
+		RoomListViewModel viewModel = new(new DialogHostViewModel(), new LoginPromptStub(), rooms, new SettingsAppService(new FakeConfigManager()), new FakeDanmakuAppService(), platform, platform, new RecordingNotifications(), TimeProvider.System);
 		viewModel.ApplySettings(AppConfig.CreateDefault().ToSettingsDto(), cookie);
 		viewModel.Sync();
 		return viewModel;

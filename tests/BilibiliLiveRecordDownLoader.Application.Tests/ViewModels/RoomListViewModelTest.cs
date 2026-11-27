@@ -93,7 +93,7 @@ public sealed class RoomListViewModelTest
 		config.RoomSortOrder = RoomSortOrder.Name;
 		FakeConfigManager configManager = new(config);
 		PlatformStub platform = new();
-		using RoomListViewModel viewModel = new(new DialogHostViewModel(), new FakeRoomAppService(InitialOrder), new SettingsAppService(configManager), new FakeDanmakuAppService(), platform, platform, new RecordingNotifications(), TimeProvider.System);
+		using RoomListViewModel viewModel = new(new DialogHostViewModel(), new LoginPromptStub(), new FakeRoomAppService(InitialOrder), new SettingsAppService(configManager), new FakeDanmakuAppService(), platform, platform, new RecordingNotifications(), TimeProvider.System);
 
 		viewModel.ApplySettings(config.ToSettingsDto(), Signal.Return<string?>(null));
 		(RoomSortOrder restored, bool canReorder, int updates) = (viewModel.SortOrder, viewModel.CanReorder, configManager.UpdateCount);
@@ -305,7 +305,7 @@ public sealed class RoomListViewModelTest
 	private static RoomListViewModel Create(FakeRoomAppService rooms, FakeDanmakuAppService? danmaku = null, Action<Exception>? reportSaveFailure = null, DialogHostViewModel? dialogs = null, PlatformStub? platform = null)
 	{
 		platform ??= new PlatformStub();
-		RoomListViewModel viewModel = new(dialogs ?? new DialogHostViewModel(), rooms, new SettingsAppService(new FakeConfigManager()), danmaku ?? new FakeDanmakuAppService(), platform, platform, new RecordingNotifications(), TimeProvider.System) { ReportSaveFailure = reportSaveFailure };
+		RoomListViewModel viewModel = new(dialogs ?? new DialogHostViewModel(), new LoginPromptStub(), rooms, new SettingsAppService(new FakeConfigManager()), danmaku ?? new FakeDanmakuAppService(), platform, platform, new RecordingNotifications(), TimeProvider.System) { ReportSaveFailure = reportSaveFailure };
 		((ICommand)viewModel.SortByCommand).Execute(RoomSortOrder.Custom);
 		viewModel.Sync();
 		return viewModel;
@@ -316,7 +316,7 @@ public sealed class RoomListViewModelTest
 		FakeRoomAppService rooms = new(InitialOrder);
 		rooms.Change(1, static snapshot => snapshot with { Danmaku = new RoomDanmakuSnapshot(true) });
 		PlatformStub platform = new();
-		RoomListViewModel viewModel = new(new DialogHostViewModel(), rooms, new SettingsAppService(new FakeConfigManager()), new FakeDanmakuAppService(), platform, platform, new RecordingNotifications(), TimeProvider.System) { ShowLogin = showLogin };
+		RoomListViewModel viewModel = new(new DialogHostViewModel(), new LoginPromptStub(showLogin), rooms, new SettingsAppService(new FakeConfigManager()), new FakeDanmakuAppService(), platform, platform, new RecordingNotifications(), TimeProvider.System);
 		viewModel.ApplySettings(AppConfig.CreateDefault().ToSettingsDto(), cookie);
 		viewModel.Sync();
 		viewModel.Danmaku.IsOpen = true;

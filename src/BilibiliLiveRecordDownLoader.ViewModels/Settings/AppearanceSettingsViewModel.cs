@@ -1,6 +1,6 @@
 namespace BilibiliLiveRecordDownLoader.ViewModels.Settings;
 
-public sealed partial class AppearanceSettingsViewModel(ISettingsAppService settingsAppService, IThemeService themeService, ISystemLanguageService systemLanguage) : ViewModelBase
+public sealed partial class AppearanceSettingsViewModel(ISettingsAppService settingsAppService, IThemeService themeService, ILanguageService languageService) : ViewModelBase
 {
 	public IReadOnlyList<ChoiceOption> ThemeOptions { get; } = ChoiceOption.Of<AppTheme>();
 
@@ -25,7 +25,7 @@ public sealed partial class AppearanceSettingsViewModel(ISettingsAppService sett
 		PersistSetting(settingsAppService, this.WhenChanged(static viewModel => viewModel.Theme), static (current, value) => current with { Theme = value });
 
 		Signal.Switch(this.WhenChanged(static viewModel => viewModel.SelectedLanguage).KeepNotNull().Map(ResolveCultures))
-			.Subscribe(static cultures => AppLanguage.SetCurrent(cultures.Ui, cultures.Format))
+			.Subscribe(cultures => languageService.Apply(cultures.Ui, cultures.Format))
 			.DisposeWith(Disposables);
 
 		this.WhenChanged(static viewModel => viewModel.Theme)
@@ -43,7 +43,7 @@ public sealed partial class AppearanceSettingsViewModel(ISettingsAppService sett
 		if (string.IsNullOrEmpty(language.CultureName))
 		{
 			// 跟随系统时只换界面语言，数字和日期仍按系统的区域格式
-			return systemLanguage.PreferredLanguage.Map(static tag => (ToCulture(tag), AppLanguage.SystemCulture));
+			return languageService.PreferredLanguage.Map(static tag => (ToCulture(tag), AppLanguage.SystemCulture));
 		}
 
 		CultureInfo culture = CultureInfo.GetCultureInfo(language.CultureName);

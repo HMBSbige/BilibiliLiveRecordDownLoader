@@ -12,7 +12,7 @@ internal sealed class FakeConfigManager(AppConfig? config = null) : IAppConfigMa
 
 	public Exception? SaveFailure { get; set; }
 
-	public bool IsLegacyConfigImported => false;
+	public bool IsLegacyConfigImported { get; init; }
 
 	public AppConfig LoadedConfig { get; } = config ?? AppConfig.CreateDefault();
 

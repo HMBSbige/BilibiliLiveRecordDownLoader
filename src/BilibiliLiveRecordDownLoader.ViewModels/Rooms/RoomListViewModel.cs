@@ -8,23 +8,26 @@ public sealed partial class RoomListViewModel : ViewModelBase
 
 	private readonly DialogHostViewModel _dialogs;
 	private readonly ILauncherService _launcher;
+	private readonly ILoginPrompt _login;
 	private readonly INotificationService _notifications;
 	private readonly IRoomAppService _roomAppService;
 	private readonly ISettingsAppService _settingsAppService;
 	private readonly TimeProvider _timeProvider;
+	private readonly Signal<RxVoid> _accountPageRequested = new();
 	private readonly Dictionary<long, RoomItemViewModel> _rooms = [];
 	private bool _hasCookie;
 	private bool _isArranging;
 
-	public RoomListViewModel(DialogHostViewModel dialogs, IRoomAppService roomAppService, ISettingsAppService settingsAppService, IDanmakuAppService danmakuAppService, IStoragePickerService storagePicker, ILauncherService launcher, INotificationService notifications, TimeProvider timeProvider)
+	public RoomListViewModel(DialogHostViewModel dialogs, ILoginPrompt login, IRoomAppService roomAppService, ISettingsAppService settingsAppService, IDanmakuAppService danmakuAppService, IStoragePickerService storagePicker, ILauncherService launcher, INotificationService notifications, TimeProvider timeProvider)
 	{
 		_dialogs = dialogs;
 		_launcher = launcher;
+		_login = login;
 		_notifications = notifications;
 		_roomAppService = roomAppService;
 		_settingsAppService = settingsAppService;
 		_timeProvider = timeProvider;
-		Danmaku = new DanmakuPanelViewModel(danmakuAppService, roomAppService, settingsAppService, storagePicker, LoginAsync).DisposeWith(Disposables);
+		Danmaku = new DanmakuPanelViewModel(danmakuAppService, roomAppService, settingsAppService, storagePicker, login.ShowQrCodeLoginAsync).DisposeWith(Disposables);
 		HasSelection = this.WhenChanged(static viewModel => viewModel.SelectedCount).Map(static count => count > 0);
 		HasSingleSelection = this.WhenChanged(static viewModel => viewModel.SelectedCount).Map(static count => count is 1);
 		CanMoveSelection = this.WhenChanged(static viewModel => viewModel.CanReorder, static viewModel => viewModel.SelectedCount, static (canReorder, count) => canReorder && count > 0);
@@ -64,6 +67,8 @@ public sealed partial class RoomListViewModel : ViewModelBase
 	}
 
 	public IObservable<IReadOnlyList<RoomItemViewModel>> RoomsMoved { get; }
+
+	public IObservable<RxVoid> AccountPageRequested => _accountPageRequested;
 
 	public ObservableCollection<RoomItemViewModel> Rooms { get; } = [];
 
@@ -110,8 +115,6 @@ public sealed partial class RoomListViewModel : ViewModelBase
 
 	internal Action<Exception>? ReportSaveFailure { get; init; }
 
-	internal Func<CancellationToken, Task> ShowLogin { get; init; } = static cancellationToken => AppLocator.Current.GetRequiredService<AccountViewModel>().QrCodeLoginAsync(cancellationToken);
-
 	internal void ApplySettings(AppSettingsDto settings, IObservable<string?> cookie)
 	{
 		SortOrder = settings.RoomSortOrder;
@@ -144,7 +147,7 @@ public sealed partial class RoomListViewModel : ViewModelBase
 	[ReactiveCommand]
 	private async Task ImportFollowedRoomsAsync()
 	{
-		await _dialogs.ShowAsync(new FollowedRoomImportViewModel(_roomAppService, _notifications, static () => AppLocator.Current.GetRequiredService<MainWindowViewModel>().Navigate(MainPage.Account)));
+		await _dialogs.ShowAsync(new FollowedRoomImportViewModel(_roomAppService, _notifications, () => _accountPageRequested.OnNext(RxVoid.Default)));
 		Sync();
 	}
 
@@ -243,7 +246,7 @@ public sealed partial class RoomListViewModel : ViewModelBase
 	[ReactiveCommand]
 	private Task LoginAsync(CancellationToken cancellationToken)
 	{
-		return ShowLogin(cancellationToken);
+		return _login.ShowQrCodeLoginAsync(cancellationToken);
 	}
 
 	private void OnCookieChanged(string? cookie)
@@ -500,6 +503,7 @@ public sealed partial class RoomListViewModel : ViewModelBase
 	public override void Dispose()
 	{
 		SelectedRooms.CollectionChanged -= OnSelectionChanged;
+		_accountPageRequested.Dispose();
 
 		foreach (RoomItemViewModel room in _rooms.Values)
 		{

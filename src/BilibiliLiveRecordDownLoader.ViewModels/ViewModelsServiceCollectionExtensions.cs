@@ -13,6 +13,7 @@ public static class ViewModelsServiceCollectionExtensions
 		services.TryAddSingleton<MediaToolsViewModel>();
 		services.TryAddSingleton<LogViewModel>();
 		services.TryAddSingleton<AccountViewModel>();
+		services.TryAddSingleton<ILoginPrompt>(static provider => provider.GetRequiredService<AccountViewModel>());
 		services.TryAddSingleton<SettingsViewModel>();
 		services.TryAddSingleton<GeneralSettingsViewModel>();
 		services.TryAddSingleton<RecordingSettingsViewModel>();

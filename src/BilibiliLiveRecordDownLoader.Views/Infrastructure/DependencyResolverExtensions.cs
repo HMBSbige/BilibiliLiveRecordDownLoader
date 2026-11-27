@@ -1,6 +1,6 @@
-namespace BilibiliLiveRecordDownLoader.ViewModels;
+namespace BilibiliLiveRecordDownLoader.Views.Infrastructure;
 
-public static class DependencyResolverExtensions
+internal static class DependencyResolverExtensions
 {
 	extension(IReadonlyDependencyResolver resolver)
 	{

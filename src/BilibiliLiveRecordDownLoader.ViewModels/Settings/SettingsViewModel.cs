@@ -30,4 +30,9 @@ public sealed class SettingsViewModel(GeneralSettingsViewModel general, Recordin
 		Experimental.ApplySettings(settings);
 		Update.ApplySettings(settings);
 	}
+
+	public void StartAutoCheck()
+	{
+		Update.StartAutoCheck();
+	}
 }
