@@ -86,6 +86,25 @@ public sealed class RecordingFileLayoutTest
 	}
 
 	[Test]
+	public async Task ReservedStemIsTheFirstFreeOneInSequenceOrderAsync()
+	{
+		string stem = RecordingFileLayout.GetRecordingStem("records", 123, StartTime, "标题");
+		List<string> asked = [];
+
+		string reserved = RecordingFileLayout.ReserveStem("records", 123, StartTime, "标题", candidate =>
+		{
+			asked.Add(candidate);
+			return asked.Count < 3;
+		});
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(reserved).IsEqualTo(stem + "_2");
+			await Assert.That(asked).IsEquivalentTo([stem, stem + "_1", stem + "_2"], CollectionOrdering.Matching);
+		}
+	}
+
+	[Test]
 	public async Task RecordingsWhoseConversionLandsOnTheFmp4FileMakeTheStemUnavailableAsync()
 	{
 		string stem = RecordingFileLayout.GetRecordingStem("records", 123, StartTime, "a");

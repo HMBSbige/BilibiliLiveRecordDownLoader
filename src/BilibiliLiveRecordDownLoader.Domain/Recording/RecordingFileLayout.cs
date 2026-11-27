@@ -56,6 +56,20 @@ public static class RecordingFileLayout
 		return Path.Combine(GetRoomDirectory(recordDirectory, roomId), fileName.ToString());
 	}
 
+	// 同一秒内开始的录制时间戳相同，按序号往后找第一个没被占用的主干；isTaken 按序号依次调用，可以在判断时顺带登记
+	public static string ReserveStem(string recordDirectory, long roomId, DateTimeOffset localStart, string? title, Func<string, bool> isTaken)
+	{
+		for (int sequence = 0; ; ++sequence)
+		{
+			string stem = GetRecordingStem(recordDirectory, roomId, localStart, title, sequence);
+
+			if (!isTaken(stem))
+			{
+				return stem;
+			}
+		}
+	}
+
 	public static string GetRecordingPath(string stem, StreamFormat format)
 	{
 		return stem + format switch

@@ -681,7 +681,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		try
 		{
 			fileSystem.CreateDirectory(RecordingFileLayout.GetRoomDirectory(settings.RecordDirectory, roomId));
-			stem = ReserveStem(settings.RecordDirectory, startTime, settings.IncludeTitleInFileName ? header.Title : null);
+			stem = RecordingFileLayout.ReserveStem(settings.RecordDirectory, roomId, startTime, settings.IncludeTitleInFileName ? header.Title : null, next => !RecordingFileLayout.IsStemAvailable(next, fileSystem.FileExists));
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
@@ -690,19 +690,6 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		}
 
 		return await OpenSinkAsync(stem, header, settings, (path, writer) => new Sink.Text(path, writer, settings.Profile, start), cancellationToken);
-	}
-
-	private string ReserveStem(string recordDirectory, DateTimeOffset startTime, string? title)
-	{
-		for (int sequence = 0; ; ++sequence)
-		{
-			string stem = RecordingFileLayout.GetRecordingStem(recordDirectory, roomId, startTime, title, sequence);
-
-			if (RecordingFileLayout.IsStemAvailable(stem, fileSystem.FileExists))
-			{
-				return stem;
-			}
-		}
 	}
 
 	private async Task<TSink?> OpenSinkAsync<TSink>(string stem, DanmakuFileHeader header, DanmakuRunSettings settings, Func<string, IDanmakuWriter, TSink> create, CancellationToken cancellationToken) where TSink : Sink

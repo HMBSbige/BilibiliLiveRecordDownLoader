@@ -37,17 +37,8 @@ internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILi
 		string Reserve(DateTimeOffset startTime)
 		{
 			DateTimeOffset localTime = TimeZoneInfo.ConvertTime(startTime, timeProvider.LocalTimeZone);
-			string? title = getFileTitle();
-
-			for (int sequence = 0; ; ++sequence)
-			{
-				string stem = RecordingFileLayout.GetRecordingStem(profile.RecordDirectory, roomId, localTime, title, sequence);
-
-				if (RecordingFileLayout.IsStemAvailable(stem, fileSystem.FileExists) && liveSession.TryReserveStem(stem))
-				{
-					return RecordingFileLayout.GetRecordingPath(stem, candidate.Format);
-				}
-			}
+			string stem = RecordingFileLayout.ReserveStem(profile.RecordDirectory, roomId, localTime, getFileTitle(), next => !(RecordingFileLayout.IsStemAvailable(next, fileSystem.FileExists) && liveSession.TryReserveStem(next)));
+			return RecordingFileLayout.GetRecordingPath(stem, candidate.Format);
 		}
 	}
 
