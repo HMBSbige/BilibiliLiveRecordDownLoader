@@ -9,6 +9,7 @@ global using BilibiliLiveRecordDownLoader.Application.Contracts.Storage;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Tasks;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Updates;
 global using BilibiliLiveRecordDownLoader.Domain.Shared;
+global using BilibiliLiveRecordDownLoader.Domain.Shared.Accounts;
 global using BilibiliLiveRecordDownLoader.Domain.Shared.Configuration;
 global using BilibiliLiveRecordDownLoader.Domain.Shared.Danmaku;
 global using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;

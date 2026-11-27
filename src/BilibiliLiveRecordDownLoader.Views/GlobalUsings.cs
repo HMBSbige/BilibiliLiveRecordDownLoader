@@ -12,7 +12,6 @@ global using Avalonia.Threading;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Logging;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Platform;
-global using BilibiliLiveRecordDownLoader.Application.Contracts.Rooms;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Tasks;
 global using BilibiliLiveRecordDownLoader.Domain.Shared;
 global using BilibiliLiveRecordDownLoader.Domain.Shared.Configuration;

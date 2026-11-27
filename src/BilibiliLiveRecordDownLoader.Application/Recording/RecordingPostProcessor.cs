@@ -4,9 +4,6 @@ namespace BilibiliLiveRecordDownLoader.Application.Recording;
 
 internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFiles, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMediaProcessor mediaProcessor, IRecordingRemuxQueue remuxQueue, IAppConfigManager configManager, INotificationService notifications, ILogger<RecordingPostProcessor> logger)
 {
-	// 刚开始录就失败的尝试只留下容器头和零星几个分片，转封装也得不到可看的内容
-	internal const long MinimumLength = 64 << 10;
-
 	private readonly Lock _lock = new();
 	private readonly HashSet<Task> _pending = [];
 
@@ -69,7 +66,7 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 
 			string stem = RecordingFileLayout.GetStem(path);
 
-			if (length < MinimumLength)
+			if (!RecordingRetention.IsWorthKeeping(length))
 			{
 				if (fileSystem.TryDeleteFile(path, logger))
 				{

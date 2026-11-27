@@ -1,4 +1,4 @@
-namespace BilibiliLiveRecordDownLoader.Application.Contracts.Accounts;
+namespace BilibiliLiveRecordDownLoader.Domain.Shared.Accounts;
 
 public static class LoginExpiry
 {

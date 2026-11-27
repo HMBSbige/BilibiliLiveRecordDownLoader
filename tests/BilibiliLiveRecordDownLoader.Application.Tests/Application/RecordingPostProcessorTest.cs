@@ -23,7 +23,7 @@ public sealed class RecordingPostProcessorTest
 	public async Task TooSmallRecordingIsDeletedWithItsDanmakuAndSubtitleInsteadOfConvertedAsync(CancellationToken cancellationToken)
 	{
 		using TestDirectory directory = new();
-		string path = CreateRecording(directory, RecordingPostProcessor.MinimumLength - 1);
+		string path = CreateRecording(directory, RecordingRetention.MinimumLength - 1);
 		string danmaku = directory.Combine(Stem + ".xml");
 		string subtitle = directory.Combine(Stem + ".ass");
 		string rawMessages = directory.Combine(Stem + ".danmaku.jsonl");
@@ -49,7 +49,7 @@ public sealed class RecordingPostProcessorTest
 	public async Task TooSmallRecordingThatCannotBeDeletedKeepsItsDanmakuAndSubtitleAsync(CancellationToken cancellationToken)
 	{
 		using TestDirectory directory = new();
-		string path = CreateRecording(directory, RecordingPostProcessor.MinimumLength - 1);
+		string path = CreateRecording(directory, RecordingRetention.MinimumLength - 1);
 		string danmaku = directory.Combine(Stem + ".xml");
 		string subtitle = directory.Combine(Stem + ".ass");
 		await File.WriteAllTextAsync(danmaku, "x", cancellationToken);
@@ -67,7 +67,7 @@ public sealed class RecordingPostProcessorTest
 	public async Task FailedConversionIsNotifiedWithTheFileNameAsync()
 	{
 		using TestDirectory directory = new();
-		string path = CreateRecording(directory, RecordingPostProcessor.MinimumLength);
+		string path = CreateRecording(directory, RecordingRetention.MinimumLength);
 		RecordingNotifications notifications = new();
 
 		await Create(new QueuedRemuxes(BackgroundTaskStatus.Failed, "Invalid data found"), notifications).ProcessAsync(path, CreateProfile(directory), Streamer, null, NoDanmaku);
@@ -86,7 +86,7 @@ public sealed class RecordingPostProcessorTest
 	public async Task ConversionThatCannotBeQueuedIsNotifiedAsync()
 	{
 		using TestDirectory directory = new();
-		string path = CreateRecording(directory, RecordingPostProcessor.MinimumLength);
+		string path = CreateRecording(directory, RecordingRetention.MinimumLength);
 		RecordingNotifications notifications = new();
 
 		await Create(new QueuedRemuxes(new FileNotFoundException("FFmpeg is missing")), notifications).ProcessAsync(path, CreateProfile(directory), Streamer, null, NoDanmaku);
@@ -101,7 +101,7 @@ public sealed class RecordingPostProcessorTest
 	public async Task ConversionIsNotNotifiedWhenCanceledOrTurnedOffAsync(BackgroundTaskStatus status, bool notifyOnRecordingError)
 	{
 		using TestDirectory directory = new();
-		string path = CreateRecording(directory, RecordingPostProcessor.MinimumLength);
+		string path = CreateRecording(directory, RecordingRetention.MinimumLength);
 		RecordingNotifications notifications = new();
 		AppConfig config = AppConfig.CreateDefault();
 		config.NotifyOnRecordingError = notifyOnRecordingError;
@@ -115,7 +115,7 @@ public sealed class RecordingPostProcessorTest
 	public async Task SubtitleIsGeneratedAtTheVideoSizeAndChaptersGoIntoTheConversionAsync(CancellationToken cancellationToken)
 	{
 		using TestDirectory directory = new();
-		string path = CreateRecording(directory, RecordingPostProcessor.MinimumLength);
+		string path = CreateRecording(directory, RecordingRetention.MinimumLength);
 		string danmaku = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10), new DanmakuRecord.TitleChange(TimeSpan.FromSeconds(100), "新标题")], cancellationToken);
 		RecordingMediaTools mediaTools = new();
 
@@ -134,7 +134,7 @@ public sealed class RecordingPostProcessorTest
 	public async Task NothingExtraIsWrittenWhenTurnedOffAsync(CancellationToken cancellationToken)
 	{
 		using TestDirectory directory = new();
-		string path = CreateRecording(directory, RecordingPostProcessor.MinimumLength);
+		string path = CreateRecording(directory, RecordingRetention.MinimumLength);
 		string danmaku = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10)], cancellationToken);
 		RecordingMediaTools mediaTools = new();
 
@@ -155,7 +155,7 @@ public sealed class RecordingPostProcessorTest
 	public async Task PaidMessagesInTheSubtitleFollowTheSettingAsync(bool show, CancellationToken cancellationToken)
 	{
 		using TestDirectory directory = new();
-		string path = CreateRecording(directory, RecordingPostProcessor.MinimumLength);
+		string path = CreateRecording(directory, RecordingRetention.MinimumLength);
 		string danmaku = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10), new DanmakuRecord.Guard(TimeSpan.FromSeconds(20), 1, "舰长", GuardLevel.Captain, 3, 594000)], cancellationToken);
 
 		await Create(new RecordingMediaTools()).ProcessAsync(path, CreateProfile(directory), Streamer, new DanmakuSegment(danmaku, null, null), CreateDanmakuProfile(showPaidMessages: show));
@@ -174,7 +174,7 @@ public sealed class RecordingPostProcessorTest
 	public async Task ChaptersNeedTheConversionAsync(CancellationToken cancellationToken)
 	{
 		using TestDirectory directory = new();
-		string path = CreateRecording(directory, RecordingPostProcessor.MinimumLength);
+		string path = CreateRecording(directory, RecordingRetention.MinimumLength);
 		string danmaku = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10)], cancellationToken);
 		RecordingMediaTools mediaTools = new();
 
