@@ -19,8 +19,8 @@ internal sealed class SegmentedOutput(Stream firstFile, string firstPath, Func<S
 
 		try
 		{
-			return segmenter.Splitter is IHlsSegmentObserver segments
-				? await session.CopyToAsync(segmenter, segments, progress, cancellationToken)
+			return segmenter.Splitter is HlsSplitter hls
+				? await session.CopyToAsync(segmenter, new HlsSegmentForwarder(hls), progress, cancellationToken)
 				: await session.CopyToAsync(segmenter, progress, cancellationToken);
 		}
 		finally
@@ -104,5 +104,18 @@ internal sealed class SegmentedOutput(Stream firstFile, string firstPath, Func<S
 			_file = null;
 			await file.DisposeAsync();
 		}
+	}
+}
+
+file sealed class HlsSegmentForwarder(HlsSplitter splitter) : IHlsSegmentObserver
+{
+	public void OnInitSegment(ReadOnlySpan<byte> data)
+	{
+		splitter.OnInitSegment(data);
+	}
+
+	public void OnMediaSegment(ReadOnlySpan<byte> data)
+	{
+		splitter.OnMediaSegment(data);
 	}
 }

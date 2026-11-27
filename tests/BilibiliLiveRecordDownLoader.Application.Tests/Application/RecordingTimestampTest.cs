@@ -359,7 +359,8 @@ public sealed class RecordingTimestampTest
 	[Test]
 	public async Task TsHlsTimelineFollowsARestartInTheMiddleOfASegmentAsync(CancellationToken cancellationToken)
 	{
-		const long hour = 3600 * PtsClock.ClockRate;
+		// PTS 按 90 kHz 计
+		const long hour = 3600 * 90_000L;
 		SplitRecording recording = new();
 		List<long> times = [];
 

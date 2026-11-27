@@ -47,4 +47,4 @@ flowchart TD
 ```
 
 - `BilibiliLive`：直播间 API、扫码登录、弹幕和直播流读取
-- `MediaToolkit`：FFmpeg 调用和 FLV 音视频分离
+- `MediaToolkit`：FFmpeg 调用，FLV、MPEG-TS、fMP4 的解析与按关键帧切分，fMP4 转 MP4，FLV 音视频分离

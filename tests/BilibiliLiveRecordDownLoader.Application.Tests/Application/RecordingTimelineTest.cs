@@ -89,7 +89,7 @@ public sealed class RecordingTimelineTest
 		{
 			for (int i = 0; i < 3; ++i)
 			{
-				await session.SegmentAsync(TsSegment(900_000 + i * 360_000, 4, MediaHeaderTest.Avc1080));
+				await session.SegmentAsync(TsSegment(900_000 + i * 360_000, 4, SpsSamples.Avc1080));
 				session.Advance(TimeSpan.FromMilliseconds(50));
 			}
 
@@ -291,7 +291,7 @@ public sealed class RecordingTimelineTest
 			foreach (long pts in (long[])[PtsPeriod - 180_000, PtsPeriod - 90_000, 0, 90_000])
 			{
 				bool isFirst = pts is PtsPeriod - 180_000;
-				byte[] frame = TsSamples.TimedVideoFrame(isFirst ? TsSamples.AvcIdr : TsSamples.AvcSlice, pts, isFirst, isFirst ? Convert.FromHexString(MediaHeaderTest.Avc480) : null);
+				byte[] frame = TsSamples.TimedVideoFrame(isFirst ? TsSamples.AvcIdr : TsSamples.AvcSlice, pts, isFirst, isFirst ? Convert.FromHexString(SpsSamples.Avc480) : null);
 				await session.SegmentAsync(isFirst ? [.. TsSamples.Pat(), .. TsSamples.Pmt(), .. frame] : frame);
 				times.Add(session.Now);
 				session.Advance(TimeSpan.FromSeconds(1));
@@ -382,7 +382,7 @@ public sealed class RecordingTimelineTest
 			{
 				if (frame is 2 * FramesPerGop)
 				{
-					await session.WriteAsync(FlvSamples.AvcSequenceHeader(Convert.FromHexString(MediaHeaderTest.Avc444720), 14_000));
+					await session.WriteAsync(FlvSamples.AvcSequenceHeader(Convert.FromHexString(SpsSamples.Avc444720), 14_000));
 				}
 
 				await session.WriteAsync(FlvFrame(10_000 + (uint)frame * FrameInterval, frame % FramesPerGop is 0));
@@ -405,7 +405,7 @@ public sealed class RecordingTimelineTest
 		byte[] flv = [.. FlvHead(), .. Enumerable.Range(0, 50).SelectMany(static frame => (byte[])[.. FlvFrame((uint)frame * FrameInterval, frame % FramesPerGop is 0), .. FlvSamples.Audio((uint)frame * FrameInterval + 20)])];
 		byte[] init = Fmp4Samples.TimedInit(90_000, 1920, 1080, 3000);
 		byte[][] fragments = [Fmp4Samples.TimedFragment(0, 30, 3000), Fmp4Samples.TimedFragment(90_000, 30, 0, false), Fmp4Samples.TimedFragment(180_000, 30, 3000)];
-		byte[][] tsSegments = [TsSegment(0, 4, MediaHeaderTest.Avc1080), TsSegment(360_000, 4, null)];
+		byte[][] tsSegments = [TsSegment(0, 4, SpsSamples.Avc1080), TsSegment(360_000, 4, null)];
 		SplitRecording flvRecording = new();
 		SplitRecording fmp4Recording = new();
 		SplitRecording tsHlsRecording = new();
@@ -553,7 +553,7 @@ public sealed class RecordingTimelineTest
 
 	private static byte[] FlvHead()
 	{
-		return [.. FlvSamples.Header, .. FlvSamples.MetadataWithSize(1920, 1080), .. FlvSamples.AvcSequenceHeader(Convert.FromHexString(MediaHeaderTest.Avc1080)), .. FlvSamples.AudioSequenceHeader()];
+		return [.. FlvSamples.Header, .. FlvSamples.MetadataWithSize(1920, 1080), .. FlvSamples.AvcSequenceHeader(Convert.FromHexString(SpsSamples.Avc1080)), .. FlvSamples.AudioSequenceHeader()];
 	}
 
 	private static byte[] LargeVideoTag()

@@ -14,6 +14,8 @@ global using BilibiliLiveRecordDownLoader.Domain.Shared.Configuration;
 global using BilibiliLiveRecordDownLoader.Domain.Shared.Recording;
 global using MediaToolkit;
 global using MediaToolkit.FFmpeg;
+global using MediaToolkit.Splitting;
+global using MediaToolkit.Tests.Samples;
 global using Microsoft.Extensions.Logging.Abstractions;
 global using Microsoft.Extensions.Options;
 global using Microsoft.Extensions.Time.Testing;
