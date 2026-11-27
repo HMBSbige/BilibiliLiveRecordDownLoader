@@ -231,30 +231,30 @@ public sealed class BackgroundTaskAppServiceTest
 	}
 
 	[Test]
-	public async Task FFmpegProgressUsesReportedDurationAndWeightAsync()
+	public async Task MediaProgressUsesReportedDurationAndWeightAsync()
 	{
 		List<double?> values = [];
 		BackgroundTaskContext context = new((progress, _) => values.Add(progress), TimeProvider.System);
-		IProgress<FFmpegProgress> progress = context.CreateFFmpegProgress(start: 0.5, weight: 0.5);
+		IProgress<MediaProgress> progress = context.CreateMediaProgress(start: 0.5, weight: 0.5);
 
-		progress.Report(new FFmpegProgress(TimeSpan.FromSeconds(100), null, "start"));
-		progress.Report(new FFmpegProgress(null, TimeSpan.FromSeconds(50), "half"));
-		progress.Report(new FFmpegProgress(null, TimeSpan.FromSeconds(200), "overflow"));
+		progress.Report(new MediaProgress(TimeSpan.FromSeconds(100), null));
+		progress.Report(new MediaProgress(null, TimeSpan.FromSeconds(50)));
+		progress.Report(new MediaProgress(null, TimeSpan.FromSeconds(200)));
 
 		await Assert.That(values).IsEquivalentTo((double?[])[null, 0.75, 1], CollectionOrdering.Matching);
 	}
 
 	[Test]
-	public async Task FFmpegProgressReportsMediaTimePerElapsedTimeAsSpeedAsync()
+	public async Task MediaProgressReportsMediaTimePerElapsedTimeAsSpeedAsync()
 	{
 		FakeTimeProvider time = new();
 		List<double?> speeds = [];
 		BackgroundTaskContext context = new((_, speed) => speeds.Add(speed), time);
-		IProgress<FFmpegProgress> progress = context.CreateFFmpegProgress();
+		IProgress<MediaProgress> progress = context.CreateMediaProgress();
 
-		progress.Report(new FFmpegProgress(TimeSpan.FromSeconds(100), null, "start"));
+		progress.Report(new MediaProgress(TimeSpan.FromSeconds(100), null));
 		time.Advance(TimeSpan.FromSeconds(2));
-		progress.Report(new FFmpegProgress(null, TimeSpan.FromSeconds(50), "half"));
+		progress.Report(new MediaProgress(null, TimeSpan.FromSeconds(50)));
 
 		await Assert.That(speeds).IsEquivalentTo((double?[])[null, 25], CollectionOrdering.Matching);
 	}

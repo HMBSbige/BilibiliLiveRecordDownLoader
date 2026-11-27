@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="CryptoBase" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\BilibiliLiveRecordDownLoader.Domain.Shared\BilibiliLiveRecordDownLoader.Domain.Shared.csproj" />
   </ItemGroup>
 </Project>

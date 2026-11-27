@@ -26,17 +26,17 @@ internal sealed partial class RoomDanmaku : IAsyncDisposable
 	private bool _isRecording;
 	private bool _isConnected;
 
-	public RoomDanmaku(long roomId, TimeProvider timeProvider, ILogger logger, Action onChanged)
+	public RoomDanmaku(long roomId, IDanmakuFileStore files, IRecordingFileSystem fileSystem, TimeProvider timeProvider, ILogger logger, Action onChanged)
 	{
 		_timeProvider = timeProvider;
 		_logger = logger;
 		_onChanged = onChanged;
 		Feed = new DanmakuLiveFeed(timeProvider);
-		_recorder = new DanmakuRecorder(roomId, timeProvider, logger, Options, OnRecordingChanged);
+		_recorder = new DanmakuRecorder(roomId, files, fileSystem, timeProvider, logger, Options, OnRecordingChanged);
 		_writer = Task.Run(() => _recorder.RunAsync(_queue.Reader, OnDequeued, _lifetime.Token));
 	}
 
-	public DanmuReceiveOptions Options { get; } = new();
+	public DanmakuReceiveOptions Options { get; } = new();
 
 	public DanmakuLiveFeed Feed { get; }
 
@@ -67,11 +67,11 @@ internal sealed partial class RoomDanmaku : IAsyncDisposable
 	}
 
 	// 弹幕循环的线程上调用，不能阻塞
-	public void OnReceived(DanmuMessage message)
+	public void OnReceived(DanmakuMessage message)
 	{
 		switch (message)
 		{
-			case DanmuMessage.Connected connected:
+			case DanmakuMessage.Connected connected:
 			{
 				lock (_lock)
 				{
@@ -83,14 +83,14 @@ internal sealed partial class RoomDanmaku : IAsyncDisposable
 				_onChanged();
 				break;
 			}
-			case DanmuMessage.LoginNotice:
+			case DanmakuMessage.LoginNotice:
 			{
 				Feed.SetMasked();
 				Enqueue(new DanmakuWork.Received(message));
 				_onChanged();
 				break;
 			}
-			case DanmuMessage.Comment or DanmuMessage.SuperChat or DanmuMessage.SuperChatDeleted or DanmuMessage.Gift or DanmuMessage.GuardBought:
+			case DanmakuMessage.Comment or DanmakuMessage.SuperChat or DanmakuMessage.SuperChatDeleted or DanmakuMessage.Gift or DanmakuMessage.GuardBought:
 			{
 				bool isRecording;
 
@@ -112,7 +112,7 @@ internal sealed partial class RoomDanmaku : IAsyncDisposable
 
 				break;
 			}
-			case DanmuMessage.Raw:
+			case DanmakuMessage.Raw:
 			{
 				if (IsRecording)
 				{
@@ -121,7 +121,7 @@ internal sealed partial class RoomDanmaku : IAsyncDisposable
 
 				break;
 			}
-			case DanmuMessage.LiveStarted or DanmuMessage.LiveStopped or DanmuMessage.RoomChanged:
+			case DanmakuMessage.LiveStarted or DanmakuMessage.LiveStopped or DanmakuMessage.RoomChanged:
 			{
 				break;
 			}
@@ -142,7 +142,7 @@ internal sealed partial class RoomDanmaku : IAsyncDisposable
 			_isConnected = false;
 		}
 
-		DanmuReceiveTime time = new(_timeProvider.GetTimestamp(), _timeProvider.GetUtcNow());
+		DanmakuReceiveTime time = new(_timeProvider.GetTimestamp(), _timeProvider.GetUtcNow());
 		Feed.SetDisconnected(time.UtcTime);
 
 		if (wasConnected)
@@ -265,7 +265,7 @@ internal sealed partial class RoomDanmaku : IAsyncDisposable
 		Options.IncludeChat = includeChat;
 	}
 
-	private void EnqueueMessage(DanmuMessage message)
+	private void EnqueueMessage(DanmakuMessage message)
 	{
 		if (Interlocked.Increment(ref _queuedMessages) > QueueCapacity)
 		{
@@ -289,7 +289,7 @@ internal sealed partial class RoomDanmaku : IAsyncDisposable
 
 	private void OnDequeued(DanmakuWork work)
 	{
-		if (work is DanmakuWork.Received { Message: not (DanmuMessage.Connected or DanmuMessage.LoginNotice) })
+		if (work is DanmakuWork.Received { Message: not (DanmakuMessage.Connected or DanmakuMessage.LoginNotice) })
 		{
 			Interlocked.Decrement(ref _queuedMessages);
 		}

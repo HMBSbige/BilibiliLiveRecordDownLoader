@@ -1,6 +1,6 @@
-using BilibiliLiveRecordDownLoader.Application.Contracts.Storage;
 using BilibiliLiveRecordDownLoader.Application.Storage;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
+using BilibiliLiveRecordDownLoader.Domain.Shared.Storage;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics.CodeAnalysis;
 
@@ -8,8 +8,8 @@ namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
 
 public sealed class LowDiskSpaceMonitorTest
 {
-	private const long Low = DiskSpaceInfo.LowThreshold - 1;
-	private const long Enough = DiskSpaceInfo.LowThreshold;
+	private const long Low = StorageConsts.LowDiskSpaceThreshold - 1;
+	private const long Enough = StorageConsts.LowDiskSpaceThreshold;
 
 	[Test]
 	public async Task AlertsOnceWhileLowAndAgainOnlyAfterRecoveringAsync(CancellationToken cancellationToken)
@@ -132,7 +132,7 @@ public sealed class LowDiskSpaceMonitorTest
 	}
 
 	[SuppressMessage("Design", "CA1001", Justification = "只用 WaitAsync 和 Release，不会创建需要释放的等待句柄")]
-	private sealed class FakeDiskSpace : IDiskSpaceService
+	private sealed class FakeDiskSpace : IDiskSpaceProbe
 	{
 		private readonly SemaphoreSlim _checked = new(0);
 		private int _checks;
@@ -141,9 +141,9 @@ public sealed class LowDiskSpaceMonitorTest
 
 		public int Checks => Volatile.Read(ref _checks);
 
-		public DiskSpaceInfo? GetDiskSpace(string path)
+		public DiskSpace? GetDiskSpace(string path)
 		{
-			DiskSpaceInfo? info = Available is { } available ? new DiskSpaceInfo(100L << 30, available) : null;
+			DiskSpace? info = Available is { } available ? new DiskSpace(100L << 30, available) : null;
 			Interlocked.Increment(ref _checks);
 			_checked.Release();
 			return info;

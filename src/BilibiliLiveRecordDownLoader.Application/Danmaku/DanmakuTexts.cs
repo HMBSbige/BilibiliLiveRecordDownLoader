@@ -2,7 +2,7 @@ namespace BilibiliLiveRecordDownLoader.Application.Danmaku;
 
 internal static class DanmakuTexts
 {
-	public static DanmakuAssLabels SubtitleLabels => new
+	public static DanmakuSubtitleLabels SubtitleLabels => new
 	(
 		static (user, level, months, isRenewal) => $"{user} {DanmakuGuardText.Format(level, months, isRenewal)}",
 		static (user, gift, count) => $"{user} {AppLanguage.Current.DanmakuGiftText.ToString(gift, count)}"

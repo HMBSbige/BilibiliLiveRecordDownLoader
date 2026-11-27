@@ -1,14 +1,13 @@
-using BilibiliLive.Danmu;
 using BilibiliLiveRecordDownLoader.Application.Danmaku;
-using BilibiliLiveRecordDownLoader.Application.Recording;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
+using BilibiliLiveRecordDownLoader.Infrastructure.Danmaku;
+using BilibiliLiveRecordDownLoader.Infrastructure.Storage;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using System.Threading.Channels;
-using DanmuGuardLevel = BilibiliLive.Danmu.GuardLevel;
 
 // 先释放以等文件写完再读；await using 兜底中途失败的情况
 // ReSharper disable DisposeOnUsingVariable
@@ -159,7 +158,7 @@ public sealed class RoomDanmakuTest : IDisposable
 		ListLogger logger = new();
 		bool isEnabled = true;
 		ControlledTimeline timeline = new() { Duration = static _ => TimeSpan.FromSeconds(10) };
-		await using RoomDanmaku danmaku = new(1, _time, logger, static () => { });
+		await using RoomDanmaku danmaku = new(1, new DanmakuFileStore(_time), new RecordingFileSystem(), _time, logger, static () => { });
 		string first = _directory.Combine("a.flv");
 		string second = _directory.Combine("b.flv");
 		string third = _directory.Combine("c.flv");
@@ -360,7 +359,7 @@ public sealed class RoomDanmakuTest : IDisposable
 	public async Task ALoginNoticeQueuedBeforeTheDeadlineCountsEvenIfTheWaitEndsFirstAsync(CancellationToken cancellationToken)
 	{
 		ManualReader reader = new();
-		DanmakuRecorder recorder = new(1, _time, NullLogger.Instance, new DanmuReceiveOptions(), static _ => { });
+		DanmakuRecorder recorder = new(1, new DanmakuFileStore(_time), new RecordingFileSystem(), _time, NullLogger.Instance, new DanmakuReceiveOptions(), static _ => { });
 		reader.Add(new DanmakuWork.TextOnlyStarted(Run(), _time.GetTimestamp()));
 		reader.Add(new DanmakuWork.Received(Connected()));
 		Task running = recorder.RunAsync(reader, static _ => { }, cancellationToken);
@@ -392,10 +391,8 @@ public sealed class RoomDanmakuTest : IDisposable
 			return Task.CompletedTask;
 		});
 		bool isRecording = false;
-		DanmakuRecorder recorder = new(1, _time, logger, new DanmuReceiveOptions(), recording => isRecording = recording)
-		{
-			CreateWriterAsync = (_, header, token) => DanmakuXmlWriter.CreateAsync(stream, header, DanmakuFlushPolicy.Default, _time, token)
-		};
+		HookedDanmakuFiles files = new(_time) { CreateWriterAsync = async (_, header, token) => await DanmakuXmlWriter.CreateAsync(stream, header, DanmakuFlushPolicy.Default, _time, token) };
+		DanmakuRecorder recorder = new(1, files, new RecordingFileSystem(), _time, logger, new DanmakuReceiveOptions(), recording => isRecording = recording);
 		Channel<DanmakuWork> queue = Channel.CreateUnbounded<DanmakuWork>();
 		queue.Writer.TryWrite(new DanmakuWork.TextOnlyStarted(Run(), _time.GetTimestamp()));
 		queue.Writer.TryWrite(new DanmakuWork.Received(Comment("写不进去")));
@@ -428,7 +425,7 @@ public sealed class RoomDanmakuTest : IDisposable
 	{
 		ListLogger logger = new();
 		ControlledTimeline timeline = new();
-		await using RoomDanmaku danmaku = new(1, _time, logger, static () => { });
+		await using RoomDanmaku danmaku = new(1, new DanmakuFileStore(_time), new RecordingFileSystem(), _time, logger, static () => { });
 		string video = _directory.Combine("a.flv");
 		danmaku.SetRecording(true);
 		danmaku.OnVideoStarted(timeline, video, Run());
@@ -452,10 +449,8 @@ public sealed class RoomDanmakuTest : IDisposable
 	{
 		ListLogger logger = new();
 		HalfWrittenOnceStream stream = new(failAt: 2);
-		DanmakuRecorder recorder = new(1, _time, logger, new DanmuReceiveOptions(), static _ => { })
-		{
-			CreateWriterAsync = (_, header, token) => DanmakuXmlWriter.CreateAsync(stream, header, DanmakuFlushPolicy.Default, _time, token)
-		};
+		HookedDanmakuFiles files = new(_time) { CreateWriterAsync = async (_, header, token) => await DanmakuXmlWriter.CreateAsync(stream, header, DanmakuFlushPolicy.Default, _time, token) };
+		DanmakuRecorder recorder = new(1, files, new RecordingFileSystem(), _time, logger, new DanmakuReceiveOptions(), static _ => { });
 		Channel<DanmakuWork> queue = Channel.CreateUnbounded<DanmakuWork>();
 		queue.Writer.TryWrite(new DanmakuWork.TextOnlyStarted(Run(), _time.GetTimestamp()));
 		queue.Writer.TryWrite(new DanmakuWork.Received(Comment("写到一半")));
@@ -489,14 +484,15 @@ public sealed class RoomDanmakuTest : IDisposable
 			_ => Task.CompletedTask
 		});
 		string? path = null;
-		DanmakuRecorder recorder = new(1, _time, NullLogger.Instance, new DanmuReceiveOptions(), static _ => { })
+		HookedDanmakuFiles files = new(_time)
 		{
-			CreateWriterAsync = (created, header, token) =>
+			CreateWriterAsync = async (created, header, token) =>
 			{
 				path = created;
-				return DanmakuXmlWriter.CreateAsync(stream, header, DanmakuFlushPolicy.Default, _time, token);
+				return await DanmakuXmlWriter.CreateAsync(stream, header, DanmakuFlushPolicy.Default, _time, token);
 			}
 		};
+		DanmakuRecorder recorder = new(1, files, new RecordingFileSystem(), _time, NullLogger.Instance, new DanmakuReceiveOptions(), static _ => { });
 		Channel<DanmakuWork> queue = Channel.CreateUnbounded<DanmakuWork>();
 		queue.Writer.TryWrite(new DanmakuWork.TextOnlyStarted(Run(), _time.GetTimestamp()));
 		Task running = Task.Run(() => recorder.RunAsync(queue.Reader, static _ => { }, cancellationToken), cancellationToken);
@@ -606,7 +602,7 @@ public sealed class RoomDanmakuTest : IDisposable
 		TimeSpan duration = TimeSpan.FromSeconds(10);
 		string video = _directory.Combine("a.flv");
 		ControlledTimeline timeline = new() { Fallback = new TimelinePosition(0, video, TimeSpan.FromSeconds(1)), Duration = [SuppressMessage("ReSharper", "AccessToModifiedClosure")] (_) => duration };
-		await using RoomDanmaku danmaku = new(1, _time, logger, static () => { });
+		await using RoomDanmaku danmaku = new(1, new DanmakuFileStore(_time), new RecordingFileSystem(), _time, logger, static () => { });
 		danmaku.SetRecording(true);
 		danmaku.OnVideoStarted(timeline, video, Run([SuppressMessage("ReSharper", "AccessToModifiedClosure")] () => isEnabled));
 		danmaku.OnReceived(Comment("关之前"));
@@ -753,13 +749,11 @@ public sealed class RoomDanmakuTest : IDisposable
 	[Test]
 	public async Task RawMessagesContinueInTheSameFileAfterAWriteFailureAsync(CancellationToken cancellationToken)
 	{
-		DanmuReceiveOptions options = new();
+		DanmakuReceiveOptions options = new();
 		int opened = 0;
 		bool rawAfterFailure = true;
-		DanmakuRecorder recorder = new(1, _time, NullLogger.Instance, options, static _ => { })
-		{
-			OpenRawWriter = path => ++opened is 1 ? new RawDanmakuWriter(new HookedStream(static _ => throw new IOException("磁盘已满")), new DanmakuFlushPolicy(TimeSpan.FromSeconds(5), 1), _time) : RawDanmakuWriter.Open(path, DanmakuFlushPolicy.Default, _time)
-		};
+		HookedDanmakuFiles files = new(_time) { OpenRawWriter = path => ++opened is 1 ? new RawDanmakuWriter(new HookedStream(static _ => throw new IOException("磁盘已满")), new DanmakuFlushPolicy(TimeSpan.FromSeconds(5), 1), _time) : RawDanmakuWriter.Open(path, DanmakuFlushPolicy.Default, _time) };
+		DanmakuRecorder recorder = new(1, files, new RecordingFileSystem(), _time, NullLogger.Instance, options, static _ => { });
 		Channel<DanmakuWork> queue = Channel.CreateUnbounded<DanmakuWork>();
 		queue.Writer.TryWrite(new DanmakuWork.TextOnlyStarted(Run(saveRaw: true, splitOnTitleChange: true), _time.GetTimestamp()));
 		queue.Writer.TryWrite(new DanmakuWork.Received(Raw("FAILED")));
@@ -802,7 +796,7 @@ public sealed class RoomDanmakuTest : IDisposable
 
 	private RoomDanmaku Create()
 	{
-		return new RoomDanmaku(1, _time, NullLogger.Instance, static () => { });
+		return new RoomDanmaku(1, new DanmakuFileStore(_time), new RecordingFileSystem(), _time, NullLogger.Instance, static () => { });
 	}
 
 	private DanmakuRun Run(Func<bool>? isEnabled = null, bool saveRaw = false, bool splitOnTitleChange = false, TimeSpan offset = default)
@@ -866,29 +860,29 @@ public sealed class RoomDanmakuTest : IDisposable
 		return _time.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
 	}
 
-	private DanmuReceiveTime ReceivedNow()
+	private DanmakuReceiveTime ReceivedNow()
 	{
-		return new DanmuReceiveTime(_time.GetTimestamp(), _time.GetUtcNow());
+		return new DanmakuReceiveTime(_time.GetTimestamp(), _time.GetUtcNow());
 	}
 
-	private DanmuMessage.Connected Connected()
+	private DanmakuMessage.Connected Connected()
 	{
-		return new DanmuMessage.Connected(0) { ReceivedAt = ReceivedNow() };
+		return new DanmakuMessage.Connected(0) { ReceivedAt = ReceivedNow() };
 	}
 
-	private DanmuMessage.LoginNotice LoginNotice()
+	private DanmakuMessage.LoginNotice LoginNotice()
 	{
-		return new DanmuMessage.LoginNotice() { ReceivedAt = ReceivedNow() };
+		return new DanmakuMessage.LoginNotice() { ReceivedAt = ReceivedNow() };
 	}
 
-	private DanmuMessage.Raw Raw(string command)
+	private DanmakuMessage.Raw Raw(string command)
 	{
-		return new DanmuMessage.Raw(command, Encoding.UTF8.GetBytes($$"""{"cmd":"{{command}}"}""")) { ReceivedAt = ReceivedNow() };
+		return new DanmakuMessage.Raw(command, Encoding.UTF8.GetBytes($$"""{"cmd":"{{command}}"}""")) { ReceivedAt = ReceivedNow() };
 	}
 
-	private DanmuMessage.Comment Comment(string text)
+	private DanmakuMessage.Comment Comment(string text)
 	{
-		return new DanmuMessage.Comment(new DanmuSender(0, "观众", DanmuGuardLevel.None, null), text, 1, 25, 0xFFFFFF, DateTimeOffset.UnixEpoch, "0", false) { ReceivedAt = ReceivedNow() };
+		return new DanmakuMessage.Comment(new DanmakuSender(0, "观众", GuardLevel.None, null), text, 1, 25, 0xFFFFFF, DateTimeOffset.UnixEpoch, "0", false) { ReceivedAt = ReceivedNow() };
 	}
 
 	private sealed class ManualReader : ChannelReader<DanmakuWork>
@@ -986,6 +980,36 @@ public sealed class RoomDanmakuTest : IDisposable
 		public TimeSpan? GetDuration(string path)
 		{
 			return Duration(path);
+		}
+	}
+
+	// 没设置的钩子按真实文件处理
+	private sealed class HookedDanmakuFiles(TimeProvider timeProvider) : IDanmakuFileStore
+	{
+		private readonly DanmakuFileStore _files = new(timeProvider);
+
+		public Func<string, DanmakuFileHeader, CancellationToken, Task<IDanmakuWriter>>? CreateWriterAsync { get; init; }
+
+		public Func<string, IRawDanmakuWriter>? OpenRawWriter { get; init; }
+
+		public Task<IDanmakuWriter> CreateAsync(string path, DanmakuFileHeader header, CancellationToken cancellationToken)
+		{
+			return CreateWriterAsync is { } create ? create(path, header, cancellationToken) : _files.CreateAsync(path, header, cancellationToken);
+		}
+
+		public IRawDanmakuWriter OpenRaw(string path)
+		{
+			return OpenRawWriter is { } open ? open(path) : _files.OpenRaw(path);
+		}
+
+		public Task<DanmakuFile> ReadAsync(string path, CancellationToken cancellationToken)
+		{
+			return _files.ReadAsync(path, cancellationToken);
+		}
+
+		public Task<IReadOnlyList<DanmakuRecord>> RewriteOffsetAsync(string path, TimeSpan offset, CancellationToken cancellationToken)
+		{
+			return _files.RewriteOffsetAsync(path, offset, cancellationToken);
 		}
 	}
 

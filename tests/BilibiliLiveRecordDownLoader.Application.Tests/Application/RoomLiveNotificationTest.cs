@@ -1,4 +1,3 @@
-using BilibiliLive.Danmu;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 
@@ -50,11 +49,11 @@ public sealed class RoomLiveNotificationTest
 	{
 		await using RecordingLoopHarness loop = CreateOffline(cancellationToken);
 
-		loop.Session.Handle(new DanmuMessage.RoomChanged("title", null, null));
+		loop.Session.Handle(new DanmakuMessage.RoomChanged("title", null, null));
 		int afterFirstTitle = loop.Notifications.Shown.Count;
 		await loop.Session.RefreshAsync(cancellationToken);
-		loop.Session.Handle(new DanmuMessage.RoomChanged("danmu title", "area", "parent"));
-		loop.Session.Handle(new DanmuMessage.RoomChanged("danmu title", "area", "parent"));
+		loop.Session.Handle(new DanmakuMessage.RoomChanged("danmu title", "area", "parent"));
+		loop.Session.Handle(new DanmakuMessage.RoomChanged("danmu title", "area", "parent"));
 		ShownNotification shown = await Assert.That(loop.Notifications.Shown).HasSingleItem();
 
 		using (Assert.Multiple())
@@ -75,7 +74,7 @@ public sealed class RoomLiveNotificationTest
 		await loop.Session.RefreshAsync(cancellationToken);
 		loop.Title = "new title";
 		await loop.Session.RefreshAsync(cancellationToken);
-		loop.Session.Handle(new DanmuMessage.RoomChanged("danmu title", null, null));
+		loop.Session.Handle(new DanmakuMessage.RoomChanged("danmu title", null, null));
 
 		using (Assert.Multiple())
 		{

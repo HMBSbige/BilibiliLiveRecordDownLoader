@@ -26,6 +26,7 @@ public sealed class DanmakuAppServiceTest
 			.AddSingleton<IAppConfigManager>(new FakeConfigManager(config))
 			.AddSingleton<INotificationService, RecordingNotifications>()
 			.AddSingleton<IMediaToolAppService>(cuts ?? new CutRecorder())
+			.AddInfrastructure()
 			.AddApplication()
 			.BuildServiceProvider();
 	}

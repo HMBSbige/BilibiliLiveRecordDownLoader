@@ -1,4 +1,3 @@
-using BilibiliLiveRecordDownLoader.Application.Recording;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using System.Diagnostics;
 using System.Net;

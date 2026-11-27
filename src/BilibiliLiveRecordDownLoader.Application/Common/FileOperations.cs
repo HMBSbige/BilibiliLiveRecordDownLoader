@@ -4,29 +4,18 @@ internal static partial class FileOperations
 {
 	public static StringComparison PathComparison { get; } = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-	public static bool TryDelete(string path, ILogger logger)
+	// 失败记在调用方的 logger 下，日志归属不随文件系统的实现变化
+	public static bool TryDeleteFile(this IRecordingFileSystem fileSystem, string path, ILogger logger)
 	{
 		try
 		{
-			File.Delete(path);
+			fileSystem.DeleteFile(path);
 			return true;
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
 			LogDeleteFailed(logger, exception, path);
 			return false;
-		}
-	}
-
-	public static void TryDeleteDirectory(string path, ILogger logger)
-	{
-		try
-		{
-			Directory.Delete(path, true);
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-		{
-			LogDeleteFailed(logger, exception, path);
 		}
 	}
 

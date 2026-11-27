@@ -1,15 +1,15 @@
 namespace BilibiliLiveRecordDownLoader.Application.Tasks;
 
-internal sealed class BackgroundTaskContext(Action<double?, double?> report, TimeProvider timeProvider)
+internal sealed class BackgroundTaskContext(Action<double?, double?> report, TimeProvider timeProvider) : ITaskProgress
 {
 	public IProgress<double> CreateProgress(double start = 0, double weight = 1)
 	{
 		return new ScaledProgress(this, start, weight);
 	}
 
-	public IProgress<FFmpegProgress> CreateFFmpegProgress(TimeSpan? expectedDuration = null, double start = 0, double weight = 1)
+	public IProgress<MediaProgress> CreateMediaProgress(TimeSpan? expectedDuration = null, double start = 0, double weight = 1)
 	{
-		return new FFmpegProgressReporter(this, timeProvider, expectedDuration, start, weight);
+		return new MediaProgressReporter(this, timeProvider, expectedDuration, start, weight);
 	}
 
 	private void Report(double? progress, double? speed)
@@ -26,12 +26,12 @@ internal sealed class BackgroundTaskContext(Action<double?, double?> report, Tim
 	}
 
 	// 速度与 FFmpeg 的算法一致
-	private sealed class FFmpegProgressReporter(BackgroundTaskContext context, TimeProvider timeProvider, TimeSpan? expectedDuration, double start, double weight) : IProgress<FFmpegProgress>
+	private sealed class MediaProgressReporter(BackgroundTaskContext context, TimeProvider timeProvider, TimeSpan? expectedDuration, double start, double weight) : IProgress<MediaProgress>
 	{
 		private readonly long _startedAt = timeProvider.GetTimestamp();
 		private TimeSpan? _duration = expectedDuration;
 
-		public void Report(FFmpegProgress value)
+		public void Report(MediaProgress value)
 		{
 			_duration ??= value.Duration;
 

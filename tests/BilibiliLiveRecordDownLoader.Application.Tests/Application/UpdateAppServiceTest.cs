@@ -1,6 +1,7 @@
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Application.Updates;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+using BilibiliLiveRecordDownLoader.Infrastructure.Updates;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
 
@@ -8,13 +9,13 @@ public sealed class UpdateAppServiceTest
 {
 	private static UpdateAppService CreateOffline()
 	{
-		return new UpdateAppService(new OfflineHttpClientFactory(), NullLogger<UpdateAppService>.Instance);
+		return new UpdateAppService(new GitHubUpdateChecker(new OfflineHttpClientFactory()), NullLogger<UpdateAppService>.Instance);
 	}
 
 	[Test]
 	public async Task ManualCheckTimeoutIsThrownAsATimeoutAsync(CancellationToken cancellationToken)
 	{
-		UpdateAppService updates = new(new HangingHttpClientFactory(), NullLogger<UpdateAppService>.Instance);
+		UpdateAppService updates = new(new GitHubUpdateChecker(new HangingHttpClientFactory()), NullLogger<UpdateAppService>.Instance);
 
 		await Assert.ThrowsAsync<TimeoutException>(() => updates.CheckForUpdateAsync(false, cancellationToken)).WithMessage(AppLanguage.Current.RequestTimedOut);
 	}

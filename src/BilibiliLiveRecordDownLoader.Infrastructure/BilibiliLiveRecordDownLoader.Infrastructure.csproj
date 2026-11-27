@@ -1,5 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="HMBSbige.UpdateChecker" />
+    <PackageReference Include="Microsoft.Extensions.Http" />
+    <PackageReference Include="NuGet.Versioning" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BilibiliLive\BilibiliLive.csproj" />
+    <ProjectReference Include="..\MediaToolkit\MediaToolkit.csproj" />
     <ProjectReference Include="..\BilibiliLiveRecordDownLoader.Domain\BilibiliLiveRecordDownLoader.Domain.csproj" />
   </ItemGroup>
   <ItemGroup>

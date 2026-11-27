@@ -1,0 +1,12 @@
+namespace BilibiliLiveRecordDownLoader.Domain.Danmaku;
+
+// IsComplete 为 false 表示文件被截断或中途出错，Records 是出错前读到的部分
+public sealed record DanmakuFile(DanmakuFileSource Source, IReadOnlyList<DanmakuRecord> Records, bool IsComplete);
+
+public closed record DanmakuFileSource
+{
+	public sealed record Native(DanmakuFileHeader Header) : DanmakuFileSource;
+
+	// 其他程序写的文件
+	public sealed record Standard : DanmakuFileSource;
+}

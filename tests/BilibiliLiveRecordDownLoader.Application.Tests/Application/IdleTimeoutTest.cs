@@ -1,6 +1,6 @@
-using BilibiliLiveRecordDownLoader.Application.Recording;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+using BilibiliLiveRecordDownLoader.Infrastructure.Recording;
 using System.Net;
 using System.Text;
 
@@ -20,7 +20,7 @@ public sealed class IdleTimeoutTest
 	{
 		TimeSpan? maxSilence = maxSilenceSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null;
 
-		await Assert.That(LiveRecorder.GetIdleTimeout(TimeSpan.FromSeconds(configuredSeconds), maxSilence)).IsEqualTo(TimeSpan.FromSeconds(expectedSeconds));
+		await Assert.That(BilibiliLiveStreamConnection.GetIdleTimeout(TimeSpan.FromSeconds(configuredSeconds), maxSilence)).IsEqualTo(TimeSpan.FromSeconds(expectedSeconds));
 	}
 
 	[Test]

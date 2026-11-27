@@ -3,6 +3,7 @@ using BilibiliLiveRecordDownLoader.Application.Accounts;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Accounts;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+using BilibiliLiveRecordDownLoader.Infrastructure.Bilibili;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
@@ -50,6 +51,16 @@ public sealed class AccountAppServiceTest
 		using CancellationTokenSource cancellation = new(TimeSpan.FromMilliseconds(100));
 
 		await Assert.ThrowsAsync<OperationCanceledException>(() => accounts.GetStatusAsync(cancellation.Token));
+	}
+
+	// 扫码对话框把 HttpRequestException 当作网络波动重试，HTTP 412 不能变成平台错误
+	[Test]
+	public async Task RejectedQrCodePollStaysAnHttpFailureAsync(CancellationToken cancellationToken)
+	{
+		using HttpClient httpClient = new(new FakeBilibiliHandler(static _ => new HttpResponseMessage(HttpStatusCode.PreconditionFailed)));
+		AccountAppService accounts = Create(httpClient, new FakeConfigManager());
+
+		await Assert.ThrowsAsync<HttpRequestException>(() => accounts.PollQrCodeLoginAsync("key", cancellationToken));
 	}
 
 	[Test]
@@ -253,7 +264,7 @@ public sealed class AccountAppServiceTest
 
 	private static AccountAppService Create(HttpClient httpClient, FakeConfigManager configManager)
 	{
-		return new AccountAppService(new BilibiliApiClient(httpClient), configManager, new FakeTimeProvider(Now), NullLogger<AccountAppService>.Instance);
+		return new AccountAppService(new BilibiliLivePlatform(new BilibiliApiClient(httpClient)), configManager, new FakeTimeProvider(Now), NullLogger<AccountAppService>.Instance);
 	}
 
 	private static AppConfig ScannedLogin(DateTimeOffset expiresAt)

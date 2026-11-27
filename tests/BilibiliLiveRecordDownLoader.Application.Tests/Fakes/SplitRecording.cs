@@ -1,8 +1,9 @@
 using BilibiliLive.Streams;
-using BilibiliLiveRecordDownLoader.Application.Recording;
-using BilibiliLiveRecordDownLoader.Application.Recording.Splitting;
+using BilibiliLiveRecordDownLoader.Infrastructure.Recording;
+using BilibiliLiveRecordDownLoader.Infrastructure.Recording.Splitting;
 using System.Collections.Concurrent;
 using System.Globalization;
+using Bili = BilibiliLive.Enums;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 
@@ -130,16 +131,16 @@ internal sealed class SplitRecording
 	{
 		public override Uri Source { get; } = new("https://cdn.test/live");
 
-		public override async Task<StreamEndReason> CopyToAsync(Stream destination, IProgress<long>? progress = null, CancellationToken cancellationToken = default)
+		public override async Task<Bili.StreamEndReason> CopyToAsync(Stream destination, IProgress<long>? progress = null, CancellationToken cancellationToken = default)
 		{
 			await script(new SessionWriter(destination, null, time, cancellationToken));
-			return StreamEndReason.EndOfStream;
+			return Bili.StreamEndReason.EndOfStream;
 		}
 
-		public override async Task<StreamEndReason> CopyToAsync(Stream destination, IHlsSegmentObserver segments, IProgress<long>? progress, CancellationToken cancellationToken)
+		public override async Task<Bili.StreamEndReason> CopyToAsync(Stream destination, IHlsSegmentObserver segments, IProgress<long>? progress, CancellationToken cancellationToken)
 		{
 			await script(new SessionWriter(destination, segments, time, cancellationToken));
-			return StreamEndReason.EndOfStream;
+			return Bili.StreamEndReason.EndOfStream;
 		}
 
 		public override ValueTask DisposeAsync()

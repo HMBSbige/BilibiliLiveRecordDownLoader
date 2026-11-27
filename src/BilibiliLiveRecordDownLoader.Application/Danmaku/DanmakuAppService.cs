@@ -1,6 +1,6 @@
 namespace BilibiliLiveRecordDownLoader.Application.Danmaku;
 
-internal sealed partial class DanmakuAppService(RoomAppService rooms, IMediaToolAppService mediaTools, IBackgroundTaskAppService tasks, IAppConfigManager configManager, ILogger<DanmakuAppService> logger) : IDanmakuAppService
+internal sealed partial class DanmakuAppService(RoomAppService rooms, IDanmakuFileStore files, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMediaToolAppService mediaTools, IMediaProcessor mediaProcessor, IBackgroundTaskAppService tasks, IAppConfigManager configManager, ILogger<DanmakuAppService> logger) : IDanmakuAppService
 {
 	internal const int MaxDensityBins = 2000;
 
@@ -35,7 +35,7 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IMediaTool
 		TimeSpan end = highlight.End + DanmakuConsts.HighlightExportMargin;
 		// 排着队的剪辑还没写出文件，也要避开它的输出，否则两段写进同一个文件，后写完的覆盖先写完的
 		string[] pending = [.. tasks.GetTasks().Where(static task => task.IsActive).Select(static task => task.TargetPath).OfType<string>()];
-		string destination = GetHighlightPath(RecordingFileLayout.GetStem(danmakuPath), video, start, path => File.Exists(path) || Array.Exists(pending, target => FileOperations.IsSamePath(target, path)));
+		string destination = GetHighlightPath(RecordingFileLayout.GetStem(danmakuPath), video, start, path => fileSystem.FileExists(path) || Array.Exists(pending, target => FileOperations.IsSamePath(target, path)));
 		await mediaTools.QueueCutAsync(new CutInput(video, destination, start, end), cancellationToken);
 		return destination;
 	}
@@ -58,14 +58,14 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IMediaTool
 		}
 	}
 
-	private static string? FindVideo(string danmakuPath)
+	private string? FindVideo(string danmakuPath)
 	{
-		return RecordingFileLayout.GetVideoPaths(RecordingFileLayout.GetStem(danmakuPath)).FirstOrDefault(File.Exists);
+		return RecordingFileLayout.GetVideoPaths(RecordingFileLayout.GetStem(danmakuPath)).FirstOrDefault(fileSystem.FileExists);
 	}
 
-	private static async Task<DanmakuFileDto> OpenFileCoreAsync(string path, CancellationToken cancellationToken)
+	private async Task<DanmakuFileDto> OpenFileCoreAsync(string path, CancellationToken cancellationToken)
 	{
-		DanmakuFile file = await DanmakuXmlReader.ReadFileAsync(path, cancellationToken);
+		DanmakuFile file = await files.ReadAsync(path, cancellationToken);
 
 		// 自己的文件录制刚开始、还没有记录时也是弹幕文件
 		if (file is { Records.Count: 0, IsComplete: false, Source: DanmakuFileSource.Standard })
@@ -85,10 +85,10 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IMediaTool
 		(
 			path,
 			source,
-			[.. records.Select(DanmakuConverter.ToFileEntry)],
+			[.. records.Select(DanmakuDtoMapper.ToFileEntry)],
 			file.IsComplete,
 			ComputeDensity(records),
-			[.. DanmakuHighlightDetector.Detect(records).Select(DanmakuConverter.ToDto)],
+			[.. DanmakuHighlightDetector.Detect(records).Select(DanmakuDtoMapper.ToDto)],
 			FindVideo(path)
 		);
 	}
@@ -105,7 +105,7 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IMediaTool
 
 		try
 		{
-			records = await DanmakuOffsetRewriter.RewriteAsync(path, ConfigValues.ClampDanmakuOffset(offset), cancellationToken);
+			records = await files.RewriteOffsetAsync(path, ConfigValues.ClampDanmakuOffset(offset), cancellationToken);
 		}
 		catch (InvalidDataException exception)
 		{
@@ -120,11 +120,11 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IMediaTool
 		// 弹幕文件已经替换，中途取消会留下偏移和弹幕文件对不上的字幕
 		string subtitle = RecordingFileLayout.GetStem(path) + RecordingFileLayout.SubtitleExtension;
 		VideoResolution? resolution = await ReadResolutionAsync(path, CancellationToken.None);
-		DanmakuAssLabels? labels = (await configManager.GetAsync(CancellationToken.None)).ShowPaidMessagesInSubtitle ? DanmakuTexts.SubtitleLabels : null;
+		DanmakuSubtitleLabels? labels = (await configManager.GetAsync(CancellationToken.None)).ShowPaidMessagesInSubtitle ? DanmakuTexts.SubtitleLabels : null;
 
 		try
 		{
-			await DanmakuAssGenerator.WriteFileAsync(subtitle, records, resolution, labels);
+			await subtitles.WriteAsync(subtitle, records, resolution, labels);
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
@@ -161,11 +161,11 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IMediaTool
 	// 有的视频读不出尺寸，比如缺 moov 的 .mp4，这时同主干的源录像可能还在，接着试下一个
 	private async Task<VideoResolution?> ReadResolutionAsync(string danmakuPath, CancellationToken cancellationToken)
 	{
-		foreach (string video in RecordingFileLayout.GetVideoPaths(RecordingFileLayout.GetStem(danmakuPath)).Where(File.Exists))
+		foreach (string video in RecordingFileLayout.GetVideoPaths(RecordingFileLayout.GetStem(danmakuPath)).Where(fileSystem.FileExists))
 		{
 			try
 			{
-				if (await VideoResolutionProbe.ReadAsync(video, cancellationToken) is { } resolution)
+				if (await mediaProcessor.ReadResolutionAsync(video, cancellationToken) is { } resolution)
 				{
 					return resolution;
 				}

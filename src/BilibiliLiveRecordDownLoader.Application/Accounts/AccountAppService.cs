@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace BilibiliLiveRecordDownLoader.Application.Accounts;
 
 [SuppressMessage("Design", "CA1001", Justification = "SemaphoreSlim 没有用到等待句柄，不需要释放")]
-internal sealed partial class AccountAppService(BilibiliApiClient apiClient, IAppConfigManager configManager, TimeProvider timeProvider, ILogger<AccountAppService> logger) : IAccountAppService
+internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IAppConfigManager configManager, TimeProvider timeProvider, ILogger<AccountAppService> logger) : IAccountAppService
 {
 	// 续期之间、续期与退出之间都要串行：两次续期会拿同一个 refresh_token 各刷新一次，续期途中退出会漏掉新会话
 	private readonly SemaphoreSlim _renewal = new(1, 1);
@@ -17,7 +17,7 @@ internal sealed partial class AccountAppService(BilibiliApiClient apiClient, IAp
 	{
 		await configManager.UpdateAsync(config =>
 		{
-			if (!BilibiliCookie.IsSameSession(config.Cookie, cookie))
+			if (!accountApi.IsSameSession(config.Cookie, cookie))
 			{
 				config.RefreshToken = null;
 				config.CookieExpiresAt = null;
@@ -29,7 +29,7 @@ internal sealed partial class AccountAppService(BilibiliApiClient apiClient, IAp
 
 	public async Task<AccountStatus?> GetStatusAsync(CancellationToken cancellationToken = default)
 	{
-		if (await RequestTimeout.ReportAsync(apiClient.GetCurrentUserAsync(cancellationToken)) is not { } user)
+		if (await accountApi.GetCurrentUserAsync(cancellationToken) is not { } user)
 		{
 			return null;
 		}
@@ -54,13 +54,13 @@ internal sealed partial class AccountAppService(BilibiliApiClient apiClient, IAp
 
 	public async Task<QrCodeLoginTicketDto> CreateQrCodeLoginAsync(CancellationToken cancellationToken = default)
 	{
-		QrCodeLoginTicket ticket = await RequestTimeout.ReportAsync(apiClient.CreateQrCodeLoginAsync(cancellationToken));
+		QrCodeLoginTicket ticket = await accountApi.CreateQrCodeLoginAsync(cancellationToken);
 		return new QrCodeLoginTicketDto(ticket.Url, ticket.Key);
 	}
 
 	public async Task<QrCodeLoginState> PollQrCodeLoginAsync(string key, CancellationToken cancellationToken = default)
 	{
-		QrCodeLoginResult result = await RequestTimeout.ReportAsync(apiClient.PollQrCodeLoginAsync(key, cancellationToken));
+		QrCodeLoginResult result = await accountApi.PollQrCodeLoginAsync(key, cancellationToken);
 
 		if (result is QrCodeLoginResult.Succeeded { Credentials: var credentials })
 		{
@@ -94,7 +94,7 @@ internal sealed partial class AccountAppService(BilibiliApiClient apiClient, IAp
 			{
 				try
 				{
-					await RequestTimeout.ReportAsync(apiClient.LogoutAsync(cookie, cancellationToken));
+					await accountApi.LogoutAsync(cookie, cancellationToken);
 				}
 				catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 				{
@@ -130,7 +130,7 @@ internal sealed partial class AccountAppService(BilibiliApiClient apiClient, IAp
 
 		try
 		{
-			CookieRefreshInfo info = await RequestTimeout.ReportAsync(apiClient.GetCookieRefreshInfoAsync(cookie, cancellationToken));
+			CookieRefreshInfo info = await accountApi.GetCookieRefreshInfoAsync(cookie, cancellationToken);
 
 			if (!info.IsRefreshNeeded && !LoginExpiry.IsNear(expiresAt, timeProvider.GetUtcNow()))
 			{
@@ -140,9 +140,9 @@ internal sealed partial class AccountAppService(BilibiliApiClient apiClient, IAp
 
 			LogRenewing(logger, info.IsRefreshNeeded, expiresAt);
 			// 请求发出后服务器可能已经换发，半途取消就拿不到新的 refresh_token
-			renewed = await RequestTimeout.ReportAsync(apiClient.RefreshCookieAsync(cookie, refreshToken, info, CancellationToken.None));
+			renewed = await accountApi.RefreshCookieAsync(cookie, refreshToken, info, CancellationToken.None);
 		}
-		catch (BilibiliApiException exception) when (exception.Code is BilibiliApiException.NotLoggedInCode or BilibiliApiException.RefreshTokenMismatchCode)
+		catch (LivePlatformException exception) when (exception.Error is LivePlatformError.NotLoggedIn or LivePlatformError.RefreshTokenRejected)
 		{
 			bool isDiscarded = false;
 			await configManager.UpdateAsync(current =>
@@ -179,7 +179,7 @@ internal sealed partial class AccountAppService(BilibiliApiClient apiClient, IAp
 				// 续期期间重新登录或换了 SESSDATA 时 refresh_token 已经变了，不能覆盖
 				if (current.RefreshToken == refreshToken)
 				{
-					current.Cookie = BilibiliCookie.Merge(current.Cookie, renewed.Cookie);
+					current.Cookie = accountApi.MergeCookie(current.Cookie, renewed.Cookie);
 					current.RefreshToken = renewed.RefreshToken;
 					current.CookieExpiresAt = renewed.ExpiresAt;
 					renewedCookie = current.Cookie;
@@ -203,7 +203,7 @@ internal sealed partial class AccountAppService(BilibiliApiClient apiClient, IAp
 
 		try
 		{
-			await RequestTimeout.ReportAsync(apiClient.ConfirmCookieRefreshAsync(renewedCookie, refreshToken, CancellationToken.None));
+			await accountApi.ConfirmCookieRefreshAsync(renewedCookie, refreshToken, CancellationToken.None);
 			LogRenewalConfirmed(logger);
 		}
 		catch (Exception exception)
@@ -216,9 +216,9 @@ internal sealed partial class AccountAppService(BilibiliApiClient apiClient, IAp
 	}
 
 	// 手动填的 Cookie 没有记下过期时间，只能从 SESSDATA 推测
-	private static DateTimeOffset? GetExpiry(AppConfig config)
+	private DateTimeOffset? GetExpiry(AppConfig config)
 	{
-		return config.CookieExpiresAt ?? BilibiliCookie.GetSessionExpiry(config.Cookie);
+		return config.CookieExpiresAt ?? accountApi.GetSessionExpiry(config.Cookie);
 	}
 
 	[LoggerMessage(Level = LogLevel.Information, Message = "The cookie does not need renewing yet, it expires at {ExpiresAt}")]

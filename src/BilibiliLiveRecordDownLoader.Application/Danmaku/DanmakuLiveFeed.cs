@@ -50,9 +50,9 @@ internal sealed class DanmakuLiveFeed(TimeProvider timeProvider)
 		}
 	}
 
-	public void Add(DanmuMessage message)
+	public void Add(DanmakuMessage message)
 	{
-		if (DanmakuConverter.ToEntry(message) is not { } entry)
+		if (DanmakuDtoMapper.ToEntry(message) is not { } entry)
 		{
 			return;
 		}

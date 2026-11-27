@@ -1,7 +1,5 @@
-using BilibiliLive.Danmu;
-using BilibiliLiveRecordDownLoader.Application.Contracts.Media;
-using BilibiliLiveRecordDownLoader.Application.Recording;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
+using BilibiliLiveRecordDownLoader.Infrastructure.Recording;
 using Microsoft.Extensions.Logging;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
@@ -24,7 +22,7 @@ public sealed class RoomSplitRecordingTest
 
 		loop.Config.SplitOnTitleChange = global;
 		loop.Settings = loop.Settings with { SplitOnTitleChange = room };
-		loop.Session.Handle(new DanmuMessage.RoomChanged("new title", null, null));
+		loop.Session.Handle(new DanmakuMessage.RoomChanged("new title", null, null));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 2000));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.InterFrame, 2033));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 4000));
@@ -43,7 +41,7 @@ public sealed class RoomSplitRecordingTest
 
 		loop.GoLive();
 		StreamRequest stream = await loop.NextStreamAsync();
-		loop.Session.Handle(new DanmuMessage.RoomChanged("new title", null, null));
+		loop.Session.Handle(new DanmakuMessage.RoomChanged("new title", null, null));
 		await stream.AcceptAsync(Start);
 		await stream.SendAndWaitAsync(Frame(VideoPacket.InterFrame, 33));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 2000));
@@ -61,7 +59,7 @@ public sealed class RoomSplitRecordingTest
 		loop.Config.IncludeTitleInFileName = true;
 		StreamRequest stream = await StartRecordingAsync(loop);
 
-		loop.Session.Handle(new DanmuMessage.RoomChanged("updated title", null, null));
+		loop.Session.Handle(new DanmakuMessage.RoomChanged("updated title", null, null));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 2000));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 4000));
 		await stream.EndAsync();
@@ -91,7 +89,7 @@ public sealed class RoomSplitRecordingTest
 		RecordingMediaTools mediaTools = new();
 		TaskCompletionSource nextFileWritten = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		int files = 0;
-		await using RecordingLoopHarness loop = RecordingLoopHarness.CreateSplitting(mediaTools, cancellationToken, path => Interlocked.Increment(ref files) is 1 ? LiveRecorder.CreateRecordingFile(path) : new FirstWriteFile(path, nextFileWritten));
+		await using RecordingLoopHarness loop = RecordingLoopHarness.CreateSplitting(mediaTools, cancellationToken, path => Interlocked.Increment(ref files) is 1 ? BilibiliLiveStreamConnection.CreateRecordingFile(path) : new FirstWriteFile(path, nextFileWritten));
 		StreamRequest stream = await StartRecordingAsync(loop);
 		ActiveRecordingDto? first = loop.Snapshot.Recording;
 
@@ -99,13 +97,13 @@ public sealed class RoomSplitRecordingTest
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 61_000));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.InterFrame, 61_033));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 63_000));
-		RemuxInput finished = await WaitForRemuxAsync(loop, mediaTools, 1);
+		QueuedRemux finished = await WaitForRemuxAsync(loop, mediaTools, 1);
 
 		await nextFileWritten.Task.WaitAsync(cancellationToken);
 		ActiveRecordingDto? second = loop.Snapshot.Recording;
 
 		await stream.EndAsync();
-		RemuxInput last = await WaitForRemuxAsync(loop, mediaTools, 2);
+		QueuedRemux last = await WaitForRemuxAsync(loop, mediaTools, 2);
 
 		using (Assert.Multiple())
 		{
@@ -122,7 +120,7 @@ public sealed class RoomSplitRecordingTest
 		RecordingMediaTools mediaTools = new();
 		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		StuckClosingFile? first = null;
-		await using RecordingLoopHarness loop = RecordingLoopHarness.CreateSplitting(mediaTools, cancellationToken, path => first is null ? first = new StuckClosingFile(path, release.Task) : LiveRecorder.CreateRecordingFile(path));
+		await using RecordingLoopHarness loop = RecordingLoopHarness.CreateSplitting(mediaTools, cancellationToken, path => first is null ? first = new StuckClosingFile(path, release.Task) : BilibiliLiveStreamConnection.CreateRecordingFile(path));
 		StreamRequest stream = await StartRecordingAsync(loop);
 		loop.Time.Advance(TimeSpan.FromSeconds(61));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 61_000));
@@ -142,7 +140,7 @@ public sealed class RoomSplitRecordingTest
 		// 停下会结束录制循环，有没有开始新的一段要在停下之前看；多余的转封装要等后处理全部结束再看
 		DateTimeOffset? startedAtAfterClosing = loop.Snapshot.Recording?.StartedAt;
 		await loop.StopAsync();
-		RemuxInput finished = await Assert.That(mediaTools.Remuxes).HasSingleItem();
+		QueuedRemux finished = await Assert.That(mediaTools.Remuxes).HasSingleItem();
 
 		using (Assert.Multiple())
 		{
@@ -158,7 +156,7 @@ public sealed class RoomSplitRecordingTest
 		RecordingMediaTools mediaTools = new();
 		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		StuckClosingFile? first = null;
-		await using RecordingLoopHarness loop = RecordingLoopHarness.CreateSplitting(mediaTools, cancellationToken, path => first is null ? first = new StuckClosingFile(path, release.Task) : LiveRecorder.CreateRecordingFile(path));
+		await using RecordingLoopHarness loop = RecordingLoopHarness.CreateSplitting(mediaTools, cancellationToken, path => first is null ? first = new StuckClosingFile(path, release.Task) : BilibiliLiveStreamConnection.CreateRecordingFile(path));
 		StreamRequest stream = await StartRecordingAsync(loop);
 		loop.Time.Advance(TimeSpan.FromSeconds(61));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 61_000));
@@ -218,7 +216,7 @@ public sealed class RoomSplitRecordingTest
 		loop.Config.ConvertToMp4 = true;
 		await stream.EndAsync();
 		await loop.StopAsync();
-		RemuxInput converted = await Assert.That(mediaTools.Remuxes).HasSingleItem();
+		QueuedRemux converted = await Assert.That(mediaTools.Remuxes).HasSingleItem();
 
 		await Assert.That(Path.GetFileNameWithoutExtension(converted.Source)).IsEqualTo("20260101_000101");
 	}
@@ -243,7 +241,7 @@ public sealed class RoomSplitRecordingTest
 		return FlvSamples.PaddedVideo(packet, timestamp, FrameSize);
 	}
 
-	private static async Task<RemuxInput> WaitForRemuxAsync(RecordingLoopHarness loop, RecordingMediaTools mediaTools, int count)
+	private static async Task<QueuedRemux> WaitForRemuxAsync(RecordingLoopHarness loop, RecordingMediaTools mediaTools, int count)
 	{
 		await loop.WaitUntilAsync(() => mediaTools.Remuxes.Count >= count, $"{count} remuxes are queued");
 		return mediaTools.Remuxes.ElementAt(count - 1);

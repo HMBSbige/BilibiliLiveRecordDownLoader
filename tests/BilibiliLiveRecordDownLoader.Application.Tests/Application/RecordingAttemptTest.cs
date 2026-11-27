@@ -1,5 +1,3 @@
-using BilibiliLiveRecordDownLoader.Application.Recording;
-
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
 
 public sealed class RecordingAttemptTest

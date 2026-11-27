@@ -1,7 +1,6 @@
-using BilibiliLive.Models;
-using BilibiliLiveRecordDownLoader.Application.Http;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+using BilibiliLiveRecordDownLoader.Infrastructure.Http;
 using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Web;
@@ -75,6 +74,7 @@ public sealed class RoomStreamRequestTest
 			.AddSingleton<TimeProvider>(new FakeTimeProvider())
 			.AddSingleton<IAppConfigManager, FakeConfigManager>()
 			.AddSingleton<INotificationService, RecordingNotifications>()
+			.AddInfrastructure()
 			.AddApplication()
 			.AddHttpClient(HttpClientNames.BilibiliApi)
 			.ConfigurePrimaryHttpMessageHandler(() => new FailingHandler(isBlocked))
@@ -82,7 +82,7 @@ public sealed class RoomStreamRequestTest
 			.BuildServiceProvider();
 		await using RoomSession session = services.GetRequiredService<RoomSessionFactory>().Create(new RoomConfig { RoomId = RecordingLoopHarness.RoomId }, static () => { });
 
-		session.Apply(new LiveRoomInfo(RecordingLoopHarness.RoomId, 0, 1, "streamer", "title", Bili.LiveStatus.Live));
+		session.Apply(new LiveRoomInfo(RecordingLoopHarness.RoomId, 0, 1, "streamer", "title", LiveStatus.Live));
 		await TestWait.UntilAsync(() => session.GetSnapshot().LastError is not null, "the failure is shown", cancellationToken);
 
 		await Assert.That(session.GetSnapshot().LastError).IsEqualTo(isBlocked ? AppLanguage.Current.RequestRateLimited : AppLanguage.Current.RequestTimedOut);

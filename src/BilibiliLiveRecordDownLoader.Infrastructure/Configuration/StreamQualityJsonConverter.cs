@@ -1,5 +1,3 @@
-using BilibiliLiveRecordDownLoader.Domain.Shared.Recording;
-
 namespace BilibiliLiveRecordDownLoader.Infrastructure.Configuration;
 
 // 写成 qn；4.0 把画质存成枚举名，也要能读

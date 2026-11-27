@@ -8,7 +8,7 @@ namespace BilibiliLiveRecordDownLoader.Application.Danmaku;
 /// 房间唯一的弹幕写入者；等着归属确定的弹幕会挡住后面的工作，所以“关闭段”标记之前的弹幕都已经写进了那一段
 /// 弹幕内容和观众信息只写进文件，不写日志
 /// </summary>
-internal sealed partial class DanmakuRecorder(long roomId, TimeProvider timeProvider, ILogger logger, DanmuReceiveOptions options, Action<bool> onRecordingChanged)
+internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore files, IRecordingFileSystem fileSystem, TimeProvider timeProvider, ILogger logger, DanmakuReceiveOptions options, Action<bool> onRecordingChanged)
 {
 	// 未登录通知紧跟在认证之后，等它再写连接记录，免得一次连接写两条
 	internal static readonly TimeSpan LoginNoticeWait = TimeSpan.FromSeconds(2);
@@ -24,20 +24,16 @@ internal sealed partial class DanmakuRecorder(long roomId, TimeProvider timeProv
 	private readonly ConcurrentDictionary<string, byte> _openPaths = new(StringComparer.OrdinalIgnoreCase);
 	private VideoRun? _video;
 	private TextRun? _text;
-	private RawDanmakuWriter? _raw;
+	private IRawDanmakuWriter? _raw;
 	private string? _rawStem;
 
 	private bool _rawAwaitsConnection;
 
-	private DanmuMessage.Connected? _connection;
+	private DanmakuMessage.Connected? _connection;
 	private bool _isMasked;
-	private DanmuMessage.Connected? _pendingConnection;
+	private DanmakuMessage.Connected? _pendingConnection;
 	private long _pendingSince;
 	private bool _isRecording;
-
-	internal Func<string, DanmakuFileHeader, CancellationToken, Task<DanmakuXmlWriter>> CreateWriterAsync { get; init; } = (path, header, cancellationToken) => DanmakuXmlWriter.CreateFileAsync(path, header, DanmakuFlushPolicy.Default, timeProvider, cancellationToken);
-
-	internal Func<string, RawDanmakuWriter> OpenRawWriter { get; init; } = path => RawDanmakuWriter.Open(path, DanmakuFlushPolicy.Default, timeProvider);
 
 	public bool IsWriting(string path)
 	{
@@ -231,7 +227,7 @@ internal sealed partial class DanmakuRecorder(long roomId, TimeProvider timeProv
 	private async Task ProcessAsync(DanmakuWork work, CancellationToken cancellationToken)
 	{
 		// 原始的未登录通知排在解析出的之前；开播时开始记录常落在认证和通知之间，只开文件的工作也不急着写
-		if (_pendingConnection is not null && work is not DanmakuWork.Received { Message: DanmuMessage.LoginNotice or DanmuMessage.Raw } && !OnlyOpensFiles(work))
+		if (_pendingConnection is not null && work is not DanmakuWork.Received { Message: DanmakuMessage.LoginNotice or DanmakuMessage.Raw } && !OnlyOpensFiles(work))
 		{
 			await FlushConnectionAsync(false, cancellationToken);
 		}
@@ -332,11 +328,11 @@ internal sealed partial class DanmakuRecorder(long roomId, TimeProvider timeProv
 		};
 	}
 
-	private async Task ReceiveAsync(DanmuMessage message, CancellationToken cancellationToken)
+	private async Task ReceiveAsync(DanmakuMessage message, CancellationToken cancellationToken)
 	{
 		switch (message)
 		{
-			case DanmuMessage.Connected connected:
+			case DanmakuMessage.Connected connected:
 			{
 				_pendingConnection = connected;
 				_pendingSince = timeProvider.GetTimestamp();
@@ -349,7 +345,7 @@ internal sealed partial class DanmakuRecorder(long roomId, TimeProvider timeProv
 
 				break;
 			}
-			case DanmuMessage.LoginNotice notice:
+			case DanmakuMessage.LoginNotice notice:
 			{
 				if (_pendingConnection is not null)
 				{
@@ -368,7 +364,7 @@ internal sealed partial class DanmakuRecorder(long roomId, TimeProvider timeProv
 
 				break;
 			}
-			case DanmuMessage.Raw raw:
+			case DanmakuMessage.Raw raw:
 			{
 				if (_raw is not null)
 				{
@@ -377,17 +373,17 @@ internal sealed partial class DanmakuRecorder(long roomId, TimeProvider timeProv
 
 				break;
 			}
-			case DanmuMessage.Comment or DanmuMessage.SuperChat or DanmuMessage.SuperChatDeleted or DanmuMessage.Gift or DanmuMessage.GuardBought:
+			case DanmakuMessage.Comment or DanmakuMessage.SuperChat or DanmakuMessage.SuperChatDeleted or DanmakuMessage.Gift or DanmakuMessage.GuardBought:
 			{
 				// 暂停只停记弹幕，连接和标题照常记，恢复后文件里的状态才前后一致
-				if (await PlaceAsync(message.ReceivedAt.Timestamp, cancellationToken) is ({ IsPaused: false } sink, var time) && DanmakuConverter.ToRecord(message, time, sink.Profile) is { } record)
+				if (await PlaceAsync(message.ReceivedAt.Timestamp, cancellationToken) is ({ IsPaused: false } sink, var time) && DanmakuRecordPolicy.ToRecord(message, time, sink.Profile) is { } record)
 				{
 					await WriteAsync(sink, record, cancellationToken);
 				}
 
 				break;
 			}
-			case DanmuMessage.LiveStarted or DanmuMessage.LiveStopped or DanmuMessage.RoomChanged:
+			case DanmakuMessage.LiveStarted or DanmakuMessage.LiveStopped or DanmakuMessage.RoomChanged:
 			{
 				break;
 			}
@@ -440,7 +436,7 @@ internal sealed partial class DanmakuRecorder(long roomId, TimeProvider timeProv
 		}
 	}
 
-	private async Task DisconnectAsync(DanmuReceiveTime time, CancellationToken cancellationToken)
+	private async Task DisconnectAsync(DanmakuReceiveTime time, CancellationToken cancellationToken)
 	{
 		if (_connection is null)
 		{
@@ -684,7 +680,7 @@ internal sealed partial class DanmakuRecorder(long roomId, TimeProvider timeProv
 
 		try
 		{
-			Directory.CreateDirectory(RecordingFileLayout.GetRoomDirectory(settings.RecordDirectory, roomId));
+			fileSystem.CreateDirectory(RecordingFileLayout.GetRoomDirectory(settings.RecordDirectory, roomId));
 			stem = ReserveStem(settings.RecordDirectory, startTime, settings.IncludeTitleInFileName ? header.Title : null);
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -702,26 +698,26 @@ internal sealed partial class DanmakuRecorder(long roomId, TimeProvider timeProv
 		{
 			string stem = RecordingFileLayout.GetRecordingStem(recordDirectory, roomId, startTime, title, sequence);
 
-			if (RecordingFileLayout.IsStemAvailable(stem, File.Exists))
+			if (RecordingFileLayout.IsStemAvailable(stem, fileSystem.FileExists))
 			{
 				return stem;
 			}
 		}
 	}
 
-	private async Task<TSink?> OpenSinkAsync<TSink>(string stem, DanmakuFileHeader header, DanmakuRunSettings settings, Func<string, DanmakuXmlWriter, TSink> create, CancellationToken cancellationToken) where TSink : Sink
+	private async Task<TSink?> OpenSinkAsync<TSink>(string stem, DanmakuFileHeader header, DanmakuRunSettings settings, Func<string, IDanmakuWriter, TSink> create, CancellationToken cancellationToken) where TSink : Sink
 	{
 		string path = stem + RecordingFileLayout.DanmakuExtension;
 		string fullPath = Path.GetFullPath(path);
 		header = header with { Version = AppVersion.Current };
-		DanmakuXmlWriter writer;
+		IDanmakuWriter writer;
 
 		// 文件一建出来就可能被改写偏移，先登记再建
 		bool isRegistered = _openPaths.TryAdd(fullPath, 0);
 
 		try
 		{
-			writer = await CreateWriterAsync(path, header, cancellationToken);
+			writer = await files.CreateAsync(path, header, cancellationToken);
 		}
 		catch (Exception exception)
 		{
@@ -774,7 +770,7 @@ internal sealed partial class DanmakuRecorder(long roomId, TimeProvider timeProv
 
 			try
 			{
-				_raw = OpenRawWriter(path);
+				_raw = files.OpenRaw(path);
 			}
 			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 			{
@@ -1048,11 +1044,11 @@ internal sealed partial class DanmakuRecorder(long roomId, TimeProvider timeProv
 		}
 	}
 
-	private closed class Sink(string path, DanmakuXmlWriter writer, DanmakuProfile profile)
+	private closed class Sink(string path, IDanmakuWriter writer, DanmakuProfile profile)
 	{
 		public string Path { get; } = path;
 
-		public DanmakuXmlWriter Writer { get; } = writer;
+		public IDanmakuWriter Writer { get; } = writer;
 
 		public DanmakuProfile Profile { get; } = profile;
 
@@ -1068,7 +1064,7 @@ internal sealed partial class DanmakuRecorder(long roomId, TimeProvider timeProv
 
 		public bool IsPaused { get; set; }
 
-		public sealed class Video(string path, DanmakuXmlWriter writer, DanmakuProfile profile, VideoRun run, string videoPath) : Sink(path, writer, profile)
+		public sealed class Video(string path, IDanmakuWriter writer, DanmakuProfile profile, VideoRun run, string videoPath) : Sink(path, writer, profile)
 		{
 			public VideoRun Run { get; } = run;
 
@@ -1082,7 +1078,7 @@ internal sealed partial class DanmakuRecorder(long roomId, TimeProvider timeProv
 			}
 		}
 
-		public sealed class Text(string path, DanmakuXmlWriter writer, DanmakuProfile profile, long startTimestamp) : Sink(path, writer, profile)
+		public sealed class Text(string path, IDanmakuWriter writer, DanmakuProfile profile, long startTimestamp) : Sink(path, writer, profile)
 		{
 			public long StartTimestamp { get; } = startTimestamp;
 		}

@@ -1,7 +1,7 @@
 using BilibiliLiveRecordDownLoader.Application.Contracts.Accounts;
-using BilibiliLiveRecordDownLoader.Application.Http;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+using BilibiliLiveRecordDownLoader.Infrastructure.Http;
 using Microsoft.Extensions.DependencyInjection;
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -379,6 +379,7 @@ public sealed class RoomAppServiceTest
 				.AddSingleton<TimeProvider>(new FakeTimeProvider())
 				.AddSingleton<IAppConfigManager>(configManager)
 				.AddSingleton<INotificationService, RecordingNotifications>()
+				.AddInfrastructure()
 				.AddApplication()
 				.AddHttpClient(HttpClientNames.BilibiliApi)
 				.ConfigurePrimaryHttpMessageHandler(() => handler)

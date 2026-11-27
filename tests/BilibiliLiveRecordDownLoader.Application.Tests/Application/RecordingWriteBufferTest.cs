@@ -1,6 +1,8 @@
 using BilibiliLive.Streams;
-using BilibiliLiveRecordDownLoader.Application.Recording;
+using BilibiliLiveRecordDownLoader.Infrastructure.Bilibili;
+using BilibiliLiveRecordDownLoader.Infrastructure.Recording;
 using System.IO.Pipelines;
+using Bili = BilibiliLive.Enums;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
 
@@ -138,9 +140,9 @@ public sealed class RecordingWriteBufferTest
 
 	private sealed class SingleFileOutput(Stream file) : RecordingOutput
 	{
-		public override Task<StreamEndReason> ReceiveAsync(LiveStreamSession session, PipeWriter writer, IProgress<long> progress, CancellationToken cancellationToken)
+		public override async Task<StreamEndReason> ReceiveAsync(LiveStreamSession session, PipeWriter writer, IProgress<long> progress, CancellationToken cancellationToken)
 		{
-			return session.CopyToAsync(writer.AsStream(), progress, cancellationToken);
+			return (await session.CopyToAsync(writer.AsStream(), progress, cancellationToken)).ToDomain();
 		}
 
 		public override async Task WriteAsync(PipeReader reader, IProgress<long> progress, CancellationToken cancellationToken)
@@ -169,7 +171,7 @@ public sealed class RecordingWriteBufferTest
 
 		public bool WasCancelled { get; private set; }
 
-		public override async Task<StreamEndReason> CopyToAsync(Stream destination, IProgress<long>? progress = null, CancellationToken cancellationToken = default)
+		public override async Task<Bili.StreamEndReason> CopyToAsync(Stream destination, IProgress<long>? progress = null, CancellationToken cancellationToken = default)
 		{
 			try
 			{
@@ -199,7 +201,7 @@ public sealed class RecordingWriteBufferTest
 					await Task.Delay(Timeout.Infinite, cancellationToken);
 				}
 
-				return StreamEndReason.EndOfStream;
+				return Bili.StreamEndReason.EndOfStream;
 			}
 			catch (OperationCanceledException)
 			{

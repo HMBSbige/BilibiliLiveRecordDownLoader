@@ -35,9 +35,12 @@ internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions>
 	private bool _isReadOnly;
 	private bool _isCorruptFileInPlace;
 	private bool _disposed;
-	private AppConfig? _config;
+	// LoadedConfig 不加锁读
+	private volatile AppConfig? _config;
 
 	public bool IsLegacyConfigImported { get; private set; }
+
+	public AppConfig? LoadedConfig => _config;
 
 	private string BackupPath => _configPath + ".bak";
 

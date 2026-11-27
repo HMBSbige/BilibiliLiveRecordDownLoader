@@ -6,18 +6,17 @@ public static class ApplicationServiceCollectionExtensions
 	{
 		services.TryAddSingleton(TimeProvider.System);
 
-		services.AddBilibiliHttpClients();
-
-		services.TryAddSingleton<IDiskSpaceService, DiskSpaceService>();
+		services.TryAddSingleton<IDiskSpaceService, DiskSpaceAppService>();
 		services.TryAddSingleton<LowDiskSpaceMonitor>();
 		services.TryAddSingleton<IUpdateAppService, UpdateAppService>();
 		services.TryAddSingleton<IAccountAppService, AccountAppService>();
 		services.TryAddSingleton<ISettingsAppService, SettingsAppService>();
 
-		services.TryAddSingleton<FFmpegProvider>();
 		services.TryAddSingleton<BackgroundTaskAppService>();
 		services.TryAddSingleton<IBackgroundTaskAppService>(static provider => provider.GetRequiredService<BackgroundTaskAppService>());
-		services.TryAddSingleton<IMediaToolAppService, MediaToolAppService>();
+		services.TryAddSingleton<MediaToolAppService>();
+		services.TryAddSingleton<IMediaToolAppService>(static provider => provider.GetRequiredService<MediaToolAppService>());
+		services.TryAddSingleton<IRecordingRemuxQueue>(static provider => provider.GetRequiredService<MediaToolAppService>());
 
 		services.TryAddSingleton<LiveRecorder>();
 		services.TryAddSingleton<RecordingPostProcessor>();

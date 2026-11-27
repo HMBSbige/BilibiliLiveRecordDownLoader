@@ -1,5 +1,4 @@
-using BilibiliLiveRecordDownLoader.Application.Danmaku;
-using BilibiliLiveRecordDownLoader.Application.Recording;
+using BilibiliLiveRecordDownLoader.Infrastructure.Danmaku.Subtitles;
 using System.Globalization;
 using System.Text.RegularExpressions;
 

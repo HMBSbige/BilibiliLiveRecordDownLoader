@@ -1,23 +1,25 @@
-using BilibiliLiveRecordDownLoader.Application.Contracts.Media;
+using BilibiliLiveRecordDownLoader.Application.Media;
 using System.Collections.Concurrent;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 
-internal sealed class RecordingMediaTools : MediaToolAppServiceStub
+internal sealed record QueuedRemux(string Source, string Destination, bool DeleteSource, IReadOnlyList<RecordingChapter>? Chapters);
+
+internal sealed class RecordingMediaTools : IRecordingRemuxQueue
 {
-	public ConcurrentQueue<RemuxInput> Remuxes { get; } = new();
+	public ConcurrentQueue<QueuedRemux> Remuxes { get; } = new();
 
 	// 键是转封装的目标路径
-	public ConcurrentDictionary<string, string> Chapters { get; } = new();
+	public ConcurrentDictionary<string, IReadOnlyList<RecordingChapter>> Chapters { get; } = new();
 
-	public override async Task<Task<BackgroundTaskSnapshot>> QueueRemuxAsync(RemuxInput input, CancellationToken cancellationToken = default)
+	public Task<Task<BackgroundTaskSnapshot>> QueueRemuxAsync(string source, string destination, bool deleteSource, IReadOnlyList<RecordingChapter>? chapters)
 	{
-		if (input.Mode is RemuxMode.WithChapters { Path: var chapters })
+		if (chapters is not null)
 		{
-			Chapters[input.Destination] = await File.ReadAllTextAsync(chapters, cancellationToken);
+			Chapters[destination] = chapters;
 		}
 
-		Remuxes.Enqueue(input);
-		return Task.FromResult(new BackgroundTaskSnapshot(Guid.NewGuid(), "remux", input.Source, input.Destination, BackgroundTaskStatus.Completed, 1, null, null));
+		Remuxes.Enqueue(new QueuedRemux(source, destination, deleteSource, chapters));
+		return Task.FromResult(Task.FromResult(new BackgroundTaskSnapshot(Guid.NewGuid(), "remux", source, destination, BackgroundTaskStatus.Completed, 1, null, null)));
 	}
 }

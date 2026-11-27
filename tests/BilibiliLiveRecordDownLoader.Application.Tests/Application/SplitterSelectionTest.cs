@@ -1,5 +1,4 @@
-using BilibiliLiveRecordDownLoader.Application.Recording;
-using BilibiliLiveRecordDownLoader.Application.Recording.Splitting;
+using BilibiliLiveRecordDownLoader.Infrastructure.Recording;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
 
@@ -13,6 +12,6 @@ public sealed class SplitterSelectionTest
 	{
 		StreamCandidate.Listed candidate = new(protocol, format, StreamCodec.Avc, 10000, [], [new Uri("https://cdn.test/live")]);
 
-		await Assert.That(LiveRecorder.CreateSplitter(candidate).GetType()).IsEqualTo(expected);
+		await Assert.That(BilibiliLiveStreamConnection.CreateSplitter(candidate).GetType()).IsEqualTo(expected);
 	}
 }

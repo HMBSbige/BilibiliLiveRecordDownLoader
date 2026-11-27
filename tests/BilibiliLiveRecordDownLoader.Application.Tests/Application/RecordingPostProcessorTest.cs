@@ -1,9 +1,13 @@
-using BilibiliLiveRecordDownLoader.Application.Contracts.Media;
 using BilibiliLiveRecordDownLoader.Application.Danmaku;
+using BilibiliLiveRecordDownLoader.Application.Media;
 using BilibiliLiveRecordDownLoader.Application.Recording;
 using BilibiliLiveRecordDownLoader.Application.Tests.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+using BilibiliLiveRecordDownLoader.Infrastructure.Danmaku;
+using BilibiliLiveRecordDownLoader.Infrastructure.Danmaku.Subtitles;
+using BilibiliLiveRecordDownLoader.Infrastructure.Media;
+using BilibiliLiveRecordDownLoader.Infrastructure.Storage;
 using OS = TUnit.Core.Enums.OS;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
@@ -117,14 +121,12 @@ public sealed class RecordingPostProcessorTest
 
 		await Create(mediaTools).ProcessAsync(path, CreateProfile(directory), Streamer, new DanmakuSegment(danmaku, new VideoResolution(1280, 720), TimeSpan.FromSeconds(200)), CreateDanmakuProfile(writeChapters: true));
 
-		RemuxInput remux = await Assert.That(mediaTools.Remuxes).HasSingleItem();
-		RemuxMode.WithChapters? withChapters = await Assert.That(remux.Mode).IsTypeOf<RemuxMode.WithChapters>();
+		QueuedRemux remux = await Assert.That(mediaTools.Remuxes).HasSingleItem();
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(await File.ReadAllTextAsync(directory.Combine(Stem + ".ass"), cancellationToken)).Contains("PlayResY: 720");
-			await Assert.That(mediaTools.Chapters[remux.Destination]).Contains("START=0\nEND=100000\ntitle=测试标题\n").And.Contains($"START=100000\nEND=200000\ntitle={AppLanguage.Current.ChapterTitleChange.ToString("新标题")}\n");
-			await Assert.That(File.Exists(withChapters!.Path)).IsFalse();
+			await Assert.That(mediaTools.Chapters[remux.Destination]).Contains(new RecordingChapter(TimeSpan.Zero, TimeSpan.FromSeconds(100), "测试标题")).And.Contains(new RecordingChapter(TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(200), AppLanguage.Current.ChapterTitleChange.ToString("新标题")));
 		}
 	}
 
@@ -138,12 +140,12 @@ public sealed class RecordingPostProcessorTest
 
 		await Create(mediaTools).ProcessAsync(path, CreateProfile(directory), Streamer, new DanmakuSegment(danmaku, null, null), CreateDanmakuProfile(generateSubtitle: false));
 
-		RemuxInput remux = await Assert.That(mediaTools.Remuxes).HasSingleItem();
+		QueuedRemux remux = await Assert.That(mediaTools.Remuxes).HasSingleItem();
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(File.Exists(directory.Combine(Stem + ".ass"))).IsFalse();
-			await Assert.That(remux.Mode).IsEqualTo(new RemuxMode.Plain());
+			await Assert.That(remux.Chapters).IsNull();
 		}
 	}
 
@@ -167,6 +169,7 @@ public sealed class RecordingPostProcessorTest
 		}
 	}
 
+	// 章节只随转封装写进文件，不转封装就不排队
 	[Test]
 	public async Task ChaptersNeedTheConversionAsync(CancellationToken cancellationToken)
 	{
@@ -174,56 +177,13 @@ public sealed class RecordingPostProcessorTest
 		string path = CreateRecording(directory, RecordingPostProcessor.MinimumLength);
 		string danmaku = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10)], cancellationToken);
 		RecordingMediaTools mediaTools = new();
-		bool wroteChaptersFile = false;
-		RecordingPostProcessor processor = new(mediaTools, new FakeConfigManager(), new RecordingNotifications(), NullLogger<RecordingPostProcessor>.Instance)
-		{
-			WriteChaptersFile = (_, _, _) =>
-			{
-				wroteChaptersFile = true;
-				return Task.CompletedTask;
-			}
-		};
 
-		await processor.ProcessAsync(path, CreateProfile(directory, convertToMp4: false), Streamer, new DanmakuSegment(danmaku, null, null), CreateDanmakuProfile(writeChapters: true));
+		await Create(mediaTools).ProcessAsync(path, CreateProfile(directory, convertToMp4: false), Streamer, new DanmakuSegment(danmaku, null, null), CreateDanmakuProfile(writeChapters: true));
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(mediaTools.Remuxes).IsEmpty();
 			await Assert.That(File.Exists(directory.Combine(Stem + ".ass"))).IsTrue();
-			await Assert.That(wroteChaptersFile).IsFalse();
-		}
-	}
-
-	[Test]
-	public async Task ChaptersThatCannotBeWrittenAreLeftOutOfTheConversionAsync(CancellationToken cancellationToken)
-	{
-		using TestDirectory directory = new();
-		string path = CreateRecording(directory, RecordingPostProcessor.MinimumLength);
-		string danmaku = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10)], cancellationToken);
-		RecordingMediaTools mediaTools = new();
-		RecordingNotifications notifications = new();
-		string? chaptersFile = null;
-		RecordingPostProcessor processor = new(mediaTools, new FakeConfigManager(), notifications, NullLogger<RecordingPostProcessor>.Instance)
-		{
-			WriteChaptersFile = async (file, _, ct) =>
-			{
-				chaptersFile = file;
-				await File.WriteAllTextAsync(file, ";FFMETADATA1\n", ct);
-				throw new IOException("disk full");
-			}
-		};
-
-		await processor.ProcessAsync(path, CreateProfile(directory), Streamer, new DanmakuSegment(danmaku, null, TimeSpan.FromSeconds(60)), CreateDanmakuProfile(writeChapters: true));
-
-		RemuxInput remux = await Assert.That(mediaTools.Remuxes).HasSingleItem();
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(remux.Mode).IsEqualTo(new RemuxMode.Plain());
-			await Assert.That(File.Exists(directory.Combine(Stem + ".ass"))).IsTrue();
-			await Assert.That(chaptersFile).IsNotNull();
-			await Assert.That(File.Exists(chaptersFile)).IsFalse();
-			await Assert.That(notifications.Shown).IsEmpty();
 		}
 	}
 
@@ -325,17 +285,9 @@ public sealed class RecordingPostProcessorTest
 		using TestDirectory directory = new();
 		string path = WriteFmp4(directory, HybridSamples.Recording());
 		string danmaku = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10), new DanmakuRecord.TitleChange(TimeSpan.FromSeconds(100), "新标题")], cancellationToken);
-		bool wroteChaptersFile = false;
-		RecordingPostProcessor processor = new(new RecordingMediaTools(), new FakeConfigManager(), new RecordingNotifications(), NullLogger<RecordingPostProcessor>.Instance)
-		{
-			WriteChaptersFile = (_, _, _) =>
-			{
-				wroteChaptersFile = true;
-				return Task.CompletedTask;
-			}
-		};
+		RecordingMediaTools mediaTools = new();
 
-		await processor.ProcessAsync(path, CreateProfile(directory, convertToMp4: false), Streamer, new DanmakuSegment(danmaku, new VideoResolution(1280, 720), TimeSpan.FromSeconds(200)), CreateDanmakuProfile(writeChapters: true));
+		await Create(mediaTools).ProcessAsync(path, CreateProfile(directory, convertToMp4: false), Streamer, new DanmakuSegment(danmaku, new VideoResolution(1280, 720), TimeSpan.FromSeconds(200)), CreateDanmakuProfile(writeChapters: true));
 
 		byte[] movie = Mp4Inspector.ReadMovie(await File.ReadAllBytesAsync(directory.Combine(Stem + ".mp4"), cancellationToken));
 
@@ -343,7 +295,7 @@ public sealed class RecordingPostProcessorTest
 		{
 			await Assert.That(Mp4Inspector.ReadTracksFromMovie(movie).Single(static track => track.Handler is "text").Samples).Count().IsEqualTo(2);
 			await Assert.That(Mp4Inspector.Find(movie, "udta", "chpl")?[8]).IsEqualTo((byte)2);
-			await Assert.That(wroteChaptersFile).IsFalse();
+			await Assert.That(mediaTools.Remuxes).IsEmpty();
 			await Assert.That(File.Exists(directory.Combine(Stem + ".ass"))).IsTrue();
 		}
 	}
@@ -353,9 +305,10 @@ public sealed class RecordingPostProcessorTest
 		return Mp4Inspector.ReadTopLevel(await File.ReadAllBytesAsync(path, cancellationToken)).Select(static box => box.Type);
 	}
 
-	private static RecordingPostProcessor Create(IMediaToolAppService mediaTools, RecordingNotifications? notifications = null, AppConfig? config = null)
+	private static RecordingPostProcessor Create(IRecordingRemuxQueue remuxes, RecordingNotifications? notifications = null, AppConfig? config = null)
 	{
-		return new RecordingPostProcessor(mediaTools, new FakeConfigManager(config), notifications ?? new RecordingNotifications(), NullLogger<RecordingPostProcessor>.Instance);
+		FakeConfigManager configManager = new(config);
+		return new RecordingPostProcessor(new DanmakuFileStore(TimeProvider.System), new AssSubtitleWriter(), new RecordingFileSystem(), new FFmpegMediaProcessor(configManager, NullLogger<FFmpegMediaProcessor>.Instance), remuxes, configManager, notifications ?? new RecordingNotifications(), NullLogger<RecordingPostProcessor>.Instance);
 	}
 
 	private static DanmakuProfile CreateDanmakuProfile(bool generateSubtitle = true, bool writeChapters = false, bool showPaidMessages = true)
@@ -393,23 +346,23 @@ public sealed class RecordingPostProcessorTest
 		return RecordingProfile.Create(config, new RoomConfig { RoomId = 1 });
 	}
 
-	private sealed class QueuedRemuxes : MediaToolAppServiceStub
+	private sealed class QueuedRemuxes : IRecordingRemuxQueue
 	{
-		private readonly Func<RemuxInput, Task<Task<BackgroundTaskSnapshot>>> _queue;
+		private readonly Func<string, string, Task<Task<BackgroundTaskSnapshot>>> _queue;
 
 		public QueuedRemuxes(BackgroundTaskStatus status, string? message = null)
 		{
-			_queue = input => Task.FromResult(Task.FromResult(new BackgroundTaskSnapshot(Guid.NewGuid(), "remux", input.Source, input.Destination, status, null, null, message)));
+			_queue = (source, destination) => Task.FromResult(Task.FromResult(new BackgroundTaskSnapshot(Guid.NewGuid(), "remux", source, destination, status, null, null, message)));
 		}
 
 		public QueuedRemuxes(Exception exception)
 		{
-			_queue = _ => Task.FromException<Task<BackgroundTaskSnapshot>>(exception);
+			_queue = (_, _) => Task.FromException<Task<BackgroundTaskSnapshot>>(exception);
 		}
 
-		public override Task<Task<BackgroundTaskSnapshot>> QueueRemuxAsync(RemuxInput input, CancellationToken cancellationToken = default)
+		public Task<Task<BackgroundTaskSnapshot>> QueueRemuxAsync(string source, string destination, bool deleteSource, IReadOnlyList<RecordingChapter>? chapters)
 		{
-			return _queue(input);
+			return _queue(source, destination);
 		}
 	}
 }

@@ -45,7 +45,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 	public long RoomId { get; } = settings.RoomId;
 
-	internal RoomDanmaku Danmaku { get; } = new(settings.RoomId, services.TimeProvider, services.Logger.WithRoomScope(settings.RoomId), onChanged);
+	internal RoomDanmaku Danmaku { get; } = new(settings.RoomId, services.DanmakuFiles, services.FileSystem, services.TimeProvider, services.Logger.WithRoomScope(settings.RoomId), onChanged);
 
 	public long ShortId
 	{
@@ -180,7 +180,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 	public async Task RefreshAsync(CancellationToken cancellationToken = default)
 	{
 		long danmuVersion = DanmuVersion;
-		Apply(await services.ApiClient.GetRoomInfoAsync(RoomId, cancellationToken), danmuVersion);
+		Apply(await services.RoomApi.GetRoomInfoAsync(RoomId, cancellationToken), danmuVersion);
 	}
 
 	// 查询之后弹幕推送过的部分不用应答覆盖：直播状态连同本场信息，标题连同分区
@@ -205,7 +205,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		}
 
 		SetTitle(info.Title, danmuVersion);
-		SetLiveStatus(info.LiveStatus.ToDomain(), danmuVersion);
+		SetLiveStatus(info.LiveStatus, danmuVersion);
 		onChanged();
 	}
 
@@ -329,11 +329,11 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 			try
 			{
-				await foreach (DanmuMessage message in services.ReceiveDanmu(RoomId, Danmaku.Options, cancellationToken))
+				await foreach (DanmakuMessage message in services.ReceiveDanmu(RoomId, Danmaku.Options, cancellationToken))
 				{
 					// 认证后马上就有连接成功和未登录通知，算作收到会让认证后立刻断开的连接一直不退避
 					// 原始消息只是存档副本，存不存它都不应影响退避
-					if (message is not (DanmuMessage.Connected or DanmuMessage.LoginNotice or DanmuMessage.Raw))
+					if (message is not (DanmakuMessage.Connected or DanmakuMessage.LoginNotice or DanmakuMessage.Raw))
 					{
 						backoff.OnReceived();
 					}
@@ -385,18 +385,18 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		}
 	}
 
-	internal void Handle(DanmuMessage message)
+	internal void Handle(DanmakuMessage message)
 	{
 		LiveStatus? status = message switch
 		{
-			DanmuMessage.LiveStarted => LiveStatus.Live,
-			DanmuMessage.LiveStopped { IsRound: true } => LiveStatus.Round,
-			DanmuMessage.LiveStopped => LiveStatus.Idle,
-			DanmuMessage.RoomChanged or DanmuMessage.Connected or DanmuMessage.LoginNotice or DanmuMessage.Comment or DanmuMessage.SuperChat or DanmuMessage.SuperChatDeleted or DanmuMessage.Gift or DanmuMessage.GuardBought or DanmuMessage.Raw => null
+			DanmakuMessage.LiveStarted => LiveStatus.Live,
+			DanmakuMessage.LiveStopped { IsRound: true } => LiveStatus.Round,
+			DanmakuMessage.LiveStopped => LiveStatus.Idle,
+			DanmakuMessage.RoomChanged or DanmakuMessage.Connected or DanmakuMessage.LoginNotice or DanmakuMessage.Comment or DanmakuMessage.SuperChat or DanmakuMessage.SuperChatDeleted or DanmakuMessage.Gift or DanmakuMessage.GuardBought or DanmakuMessage.Raw => null
 		};
 
 		// 标题分段会立刻用分区写新文件的文件头，先更新分区
-		if (message is DanmuMessage.RoomChanged changed)
+		if (message is DanmakuMessage.RoomChanged changed)
 		{
 			UpdateAreaFromDanmu(changed);
 			SetTitle(changed.Title);
@@ -408,7 +408,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		}
 	}
 
-	private void UpdateAreaFromDanmu(DanmuMessage.RoomChanged changed)
+	private void UpdateAreaFromDanmu(DanmakuMessage.RoomChanged changed)
 	{
 		lock (_lock)
 		{
@@ -812,7 +812,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		{
 			RecordingWriteException writeFailure => writeFailure.DisplayText,
 			StreamUnavailableException unavailable => unavailable.DisplayText,
-			_ => BilibiliErrors.Describe(exception)
+			_ => LivePlatformErrors.Describe(exception)
 		});
 		await Task.Delay(delay, services.TimeProvider, cancellationToken);
 	}

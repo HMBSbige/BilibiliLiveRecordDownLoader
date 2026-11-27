@@ -1,7 +1,6 @@
 using Microsoft.Win32.SafeHandles;
 using System.Buffers;
 using System.Buffers.Binary;
-using System.Diagnostics;
 
 namespace MediaToolkit.Hybrid;
 

@@ -1,9 +1,13 @@
 using BilibiliLive;
-using BilibiliLive.Models;
-using BilibiliLiveRecordDownLoader.Application.Contracts.Media;
-using BilibiliLiveRecordDownLoader.Application.Contracts.Storage;
+using BilibiliLiveRecordDownLoader.Application.Media;
 using BilibiliLiveRecordDownLoader.Application.Recording;
 using BilibiliLiveRecordDownLoader.Application.Storage;
+using BilibiliLiveRecordDownLoader.Infrastructure.Bilibili;
+using BilibiliLiveRecordDownLoader.Infrastructure.Danmaku;
+using BilibiliLiveRecordDownLoader.Infrastructure.Danmaku.Subtitles;
+using BilibiliLiveRecordDownLoader.Infrastructure.Media;
+using BilibiliLiveRecordDownLoader.Infrastructure.Recording;
+using BilibiliLiveRecordDownLoader.Infrastructure.Storage;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -41,7 +45,7 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 	private RoomConfig _settings;
 
 	/// <param name="streams">其中的 $SIGN 换成第几次请求候选流</param>
-	public RecordingLoopHarness(CancellationToken cancellationToken, Func<string, Stream>? createFile = null, bool isNotificationEnabled = false, IMediaToolAppService? mediaTools = null, string streams = DefaultStreams, Func<HttpRequestMessage, HttpResponseMessage>? respondStream = null)
+	public RecordingLoopHarness(CancellationToken cancellationToken, Func<string, Stream>? createFile = null, bool isNotificationEnabled = false, IRecordingRemuxQueue? remuxes = null, string streams = DefaultStreams, Func<HttpRequestMessage, HttpResponseMessage>? respondStream = null)
 	{
 		_lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		Streams = streams;
@@ -50,21 +54,26 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 
 		FakeConfigManager configManager = new(Config);
 
-		BilibiliApiClient apiClient = new(new HttpClient(new Handler(RespondApiAsync)), Time);
-		LiveRecorder recorder = new(apiClient, new StreamClientFactory(new Handler(RespondStreamAsync)), configManager, Time, new CapturingLogger<LiveRecorder>(Logs, RecorderLogs))
+		BilibiliLivePlatform platform = new(new BilibiliApiClient(new HttpClient(new Handler(RespondApiAsync)), Time));
+		RecordingFileSystem fileSystem = new();
+		BilibiliLiveStreamOpener opener = new(new StreamClientFactory(new Handler(RespondStreamAsync)), Time, new CapturingLogger<BilibiliLiveStreamOpener>(Logs, RecorderLogs))
 		{
-			CreateFile = createFile ?? LiveRecorder.CreateRecordingFile,
+			CreateFile = createFile ?? BilibiliLiveStreamConnection.CreateRecordingFile,
 			DrainTimeout = TimeSpan.FromSeconds(1)
 		};
+		LiveRecorder recorder = new(platform, opener, fileSystem, configManager, Time, new CapturingLogger<LiveRecorder>(Logs, RecorderLogs));
 
 		Danmu = new FakeDanmuSource(Time);
-		_postProcessor = new RecordingPostProcessor(mediaTools ?? new UnusedMediaTools(), configManager, Notifications, new CapturingLogger<RecordingPostProcessor>(Logs));
+		DanmakuFileStore danmakuFiles = new(Time);
+		_postProcessor = new RecordingPostProcessor(danmakuFiles, new AssSubtitleWriter(), fileSystem, new FFmpegMediaProcessor(configManager, new CapturingLogger<FFmpegMediaProcessor>(Logs)), remuxes ?? new UnusedRemuxQueue(), configManager, Notifications, new CapturingLogger<RecordingPostProcessor>(Logs));
 		RoomSessionServices services = new
 		(
-			apiClient,
+			platform,
 			Danmu.ReceiveAsync,
 			recorder,
 			_postProcessor,
+			danmakuFiles,
+			fileSystem,
 			new LowDiskSpaceMonitor(new UnknownDiskSpace(), configManager, Notifications, Time, new CapturingLogger<LowDiskSpaceMonitor>(Logs)),
 			Notifications,
 			configManager,
@@ -126,7 +135,7 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 	public void GoLive()
 	{
 		_isLive = true;
-		Session.Apply(new LiveRoomInfo(RoomId, 0, 1, "streamer", Title, Bili.LiveStatus.Live));
+		Session.Apply(new LiveRoomInfo(RoomId, 0, 1, "streamer", Title, LiveStatus.Live));
 	}
 
 	public void GoOffline()
@@ -144,9 +153,9 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 		return TestWait.ForAsync(_streams.Reader.ReadAsync, "the room requests a stream", _lifetime.Token);
 	}
 
-	public static RecordingLoopHarness CreateSplitting(IMediaToolAppService mediaTools, CancellationToken cancellationToken, Func<string, Stream>? createFile = null)
+	public static RecordingLoopHarness CreateSplitting(IRecordingRemuxQueue remuxes, CancellationToken cancellationToken, Func<string, Stream>? createFile = null)
 	{
-		RecordingLoopHarness loop = new(cancellationToken, createFile, mediaTools: mediaTools);
+		RecordingLoopHarness loop = new(cancellationToken, createFile, remuxes: remuxes);
 		loop.Time.SetUtcNow(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
 		loop.Time.SetLocalTimeZone(TimeZoneInfo.Utc);
 		loop.Config.SplitMode = RecordingSplitMode.Duration;
@@ -382,15 +391,21 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 		}
 	}
 
-	private sealed class UnknownDiskSpace : IDiskSpaceService
+	private sealed class UnknownDiskSpace : IDiskSpaceProbe
 	{
-		public DiskSpaceInfo? GetDiskSpace(string path)
+		public DiskSpace? GetDiskSpace(string path)
 		{
 			return null;
 		}
 	}
 
-	private sealed class UnusedMediaTools : MediaToolAppServiceStub;
+	private sealed class UnusedRemuxQueue : IRecordingRemuxQueue
+	{
+		public Task<Task<BackgroundTaskSnapshot>> QueueRemuxAsync(string source, string destination, bool deleteSource, IReadOnlyList<RecordingChapter>? chapters)
+		{
+			throw new NotSupportedException();
+		}
+	}
 }
 
 internal sealed record HarnessLog(LogLevel Level, string Message, Exception? Exception);

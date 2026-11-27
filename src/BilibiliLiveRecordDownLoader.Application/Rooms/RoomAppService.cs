@@ -2,7 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace BilibiliLiveRecordDownLoader.Application.Rooms;
 
-internal sealed class RoomAppService(BilibiliApiClient apiClient, IAppConfigManager configManager, RoomSessionFactory sessionFactory) : IRoomAppService
+internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager configManager, RoomSessionFactory sessionFactory) : IRoomAppService
 {
 	private const int RoomInfoBatchSize = 10;
 
@@ -78,11 +78,11 @@ internal sealed class RoomAppService(BilibiliApiClient apiClient, IAppConfigMana
 
 		try
 		{
-			info = await RequestTimeout.ReportAsync(apiClient.GetRoomInfoAsync(settings.RoomId, cancellationToken));
+			info = await roomApi.GetRoomInfoAsync(settings.RoomId, cancellationToken);
 		}
-		catch (Exception exception) when (exception is BilibiliApiException { Code: BilibiliApiException.RoomNotFoundCode } || BilibiliErrors.IsBlocked(exception))
+		catch (LivePlatformException exception) when (exception.Error is LivePlatformError.RoomNotFound or LivePlatformError.Blocked)
 		{
-			throw new InvalidOperationException(BilibiliErrors.Describe(exception, settings.RoomId), exception);
+			throw new InvalidOperationException(LivePlatformErrors.Describe(exception, settings.RoomId), exception);
 		}
 
 		RoomConfig room = (settings with { RoomId = info.RoomId }).ToConfig();
@@ -149,11 +149,11 @@ internal sealed class RoomAppService(BilibiliApiClient apiClient, IAppConfigMana
 
 	public async IAsyncEnumerable<FollowedRoomDto> GetFollowedRoomsAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
-		await using IAsyncEnumerator<FollowedLiveRoom> rooms = apiClient.GetFollowedRoomsAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+		await using IAsyncEnumerator<FollowedRoom> rooms = roomApi.GetFollowedRoomsAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
 
 		while (await MoveNextFollowedAsync(rooms))
 		{
-			FollowedLiveRoom room = rooms.Current;
+			FollowedRoom room = rooms.Current;
 			bool isAdded;
 
 			lock (_lock)
@@ -161,21 +161,21 @@ internal sealed class RoomAppService(BilibiliApiClient apiClient, IAppConfigMana
 				isAdded = FindByAnyId(room.RoomId) is not null;
 			}
 
-			yield return new FollowedRoomDto(room.RoomId, room.UserName, room.Title, room.LiveStatus.ToDomain(), isAdded);
+			yield return new FollowedRoomDto(room.RoomId, room.UserName, room.Title, room.LiveStatus, isAdded);
 		}
 	}
 
-	private static async ValueTask<bool> MoveNextFollowedAsync(IAsyncEnumerator<FollowedLiveRoom> rooms)
+	private static async ValueTask<bool> MoveNextFollowedAsync(IAsyncEnumerator<FollowedRoom> rooms)
 	{
 		try
 		{
-			return await RequestTimeout.ReportAsync(rooms.MoveNextAsync());
+			return await rooms.MoveNextAsync();
 		}
-		catch (BilibiliApiException exception) when (exception.Code is BilibiliApiException.NotLoggedInCode)
+		catch (LivePlatformException exception) when (exception.Error is LivePlatformError.NotLoggedIn)
 		{
 			throw new LoginRequiredException(exception);
 		}
-		catch (Exception exception) when (BilibiliErrors.IsBlocked(exception))
+		catch (LivePlatformException exception) when (exception.Error is LivePlatformError.Blocked)
 		{
 			throw new InvalidOperationException(AppLanguage.Current.RequestRateLimited, exception);
 		}
@@ -353,9 +353,9 @@ internal sealed class RoomAppService(BilibiliApiClient apiClient, IAppConfigMana
 
 				try
 				{
-					infos = await apiClient.GetRoomInfosAsync(chunk, cancellationToken);
+					infos = await roomApi.GetRoomInfosAsync(chunk, cancellationToken);
 				}
-				catch (BilibiliApiException exception) when (!BilibiliErrors.IsBlocked(exception))
+				catch (LivePlatformException exception) when (exception.Error is not LivePlatformError.Blocked)
 				{
 					missing.AddRange(chunk);
 					continue;
@@ -378,18 +378,18 @@ internal sealed class RoomAppService(BilibiliApiClient apiClient, IAppConfigMana
 			{
 				try
 				{
-					resolved[roomId] = await apiClient.GetRoomInfoAsync(roomId, cancellationToken);
+					resolved[roomId] = await roomApi.GetRoomInfoAsync(roomId, cancellationToken);
 				}
-				catch (BilibiliApiException exception) when (!BilibiliErrors.IsBlocked(exception))
+				catch (LivePlatformException exception) when (exception.Error is not LivePlatformError.Blocked)
 				{
-					errors[roomId] = BilibiliErrors.Describe(exception, roomId);
+					errors[roomId] = LivePlatformErrors.Describe(exception, roomId);
 				}
 			}
 		}
 		// 网络错误或被风控拦截时后面的请求也会失败，继续请求只会更容易被拦截
 		catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
 		{
-			string error = BilibiliErrors.Describe(exception);
+			string error = LivePlatformErrors.Describe(exception);
 
 			foreach (long roomId in roomIds.Where(roomId => !resolved.ContainsKey(roomId)))
 			{

@@ -1,6 +1,6 @@
-using BilibiliLiveRecordDownLoader.Application.Recording;
-using BilibiliLiveRecordDownLoader.Application.Recording.Splitting;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
+using BilibiliLiveRecordDownLoader.Infrastructure.Recording;
+using BilibiliLiveRecordDownLoader.Infrastructure.Recording.Splitting;
 using System.Buffers;
 using System.IO.Pipelines;
 

@@ -1,11 +1,8 @@
-using BilibiliLive.Danmu;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
-using BilibiliLiveRecordDownLoader.Application.Contracts.Media;
-using BilibiliLiveRecordDownLoader.Application.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
+using BilibiliLiveRecordDownLoader.Infrastructure.Danmaku;
 using System.Globalization;
 using System.Xml;
-using DanmuGuardLevel = BilibiliLive.Danmu.GuardLevel;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
 
@@ -48,7 +45,7 @@ public sealed class RoomDanmakuRecordingTest
 		DanmakuFile firstFile = await DanmakuXmlReader.ReadFileAsync(first, cancellationToken);
 		DanmakuFile secondFile = await DanmakuXmlReader.ReadFileAsync(Path.Combine(loop.RoomDirectory, "20260101_000100.xml"), cancellationToken);
 		DanmakuFileHeader header = await HeaderAsync(firstFile);
-		string chapters = mediaTools.Chapters[Path.Combine(loop.RoomDirectory, "20260101_000000.mp4")];
+		IReadOnlyList<RecordingChapter> chapters = mediaTools.Chapters[Path.Combine(loop.RoomDirectory, "20260101_000000.mp4")];
 
 		using (Assert.Multiple())
 		{
@@ -63,8 +60,9 @@ public sealed class RoomDanmakuRecordingTest
 			await Assert.That(Describe(firstFile)).IsEquivalentTo(["connection@0.000(anonymous,masked)", "第一段@3.000", "半秒之后@3.500"], CollectionOrdering.Matching);
 			await Assert.That(Describe(secondFile)).IsEquivalentTo(["connection@0.000(anonymous,masked)", "第二段@1.000"], CollectionOrdering.Matching);
 			await Assert.That(Directory.GetFiles(loop.RoomDirectory, "*.ass").Select(static file => Path.GetFileName(file))).IsEquivalentTo(["20260101_000000.ass", "20260101_000100.ass"]);
-			await Assert.That(chapters).Contains("title=title").And.Contains("END=59000");
-			await Assert.That(mediaTools.Remuxes).All(static remux => remux.Mode is RemuxMode.WithChapters { Path: var path } && !File.Exists(path));
+			await Assert.That(chapters.Select(static chapter => chapter.Title)).Contains("title");
+			await Assert.That(chapters.Select(static chapter => chapter.End)).Contains(TimeSpan.FromSeconds(59));
+			await Assert.That(mediaTools.Remuxes).All(static remux => remux.Chapters is not null);
 		}
 	}
 
@@ -166,18 +164,18 @@ public sealed class RoomDanmakuRecordingTest
 		loop.Time.Advance(TimeSpan.FromSeconds(4));
 		await danmu.SendAsync(Comment("开播四秒"));
 		loop.Time.Advance(TimeSpan.FromSeconds(6));
-		await danmu.SendAsync(new DanmuMessage.RoomChanged("new title", null, null));
+		await danmu.SendAsync(new DanmakuMessage.RoomChanged("new title", null, null));
 		loop.Time.Advance(TimeSpan.FromSeconds(2));
 		await danmu.SendAsync(Comment("换标题之后"));
 
 		danmu.Close();
 		(FakeDanmuConnection reconnected, TimeSpan disconnected) = await loop.AdvanceUntilDanmuReconnectedAsync();
-		await reconnected.SendAsync(new DanmuMessage.Connected(0));
+		await reconnected.SendAsync(new DanmakuMessage.Connected(0));
 		string reconnectedAt = Seconds(TimeSpan.FromSeconds(2) + disconnected);
 		await reconnected.SendAsync(Comment("重连之后"));
 
 		loop.GoOffline();
-		await reconnected.SendAsync(new DanmuMessage.LiveStopped(false));
+		await reconnected.SendAsync(new DanmakuMessage.LiveStopped(false));
 		await loop.WaitUntilAsync(static snapshot => !snapshot.Danmaku.IsRecording);
 
 		string[] files = [.. Directory.GetFiles(loop.RoomDirectory, "*.xml").Order(StringComparer.Ordinal)];
@@ -206,9 +204,9 @@ public sealed class RoomDanmakuRecordingTest
 		await loop.WaitUntilAsync(static snapshot => snapshot.Danmaku.IsRecording);
 
 		loop.Time.Advance(TimeSpan.FromSeconds(7));
-		await danmu.SendAsync(new DanmuMessage.RoomChanged("new title", "area", "parent area"));
-		await danmu.SendAsync(new DanmuMessage.RoomChanged("new title", "other area", "parent area"));
-		await danmu.SendAsync(new DanmuMessage.LiveStopped(false));
+		await danmu.SendAsync(new DanmakuMessage.RoomChanged("new title", "area", "parent area"));
+		await danmu.SendAsync(new DanmakuMessage.RoomChanged("new title", "other area", "parent area"));
+		await danmu.SendAsync(new DanmakuMessage.LiveStopped(false));
 		await loop.WaitUntilAsync(static snapshot => !snapshot.Danmaku.IsRecording);
 
 		string path = await Assert.That(Directory.GetFiles(loop.RoomDirectory, "*.xml")).HasSingleItem();
@@ -233,15 +231,15 @@ public sealed class RoomDanmakuRecordingTest
 		loop.GoLive();
 		await loop.WaitUntilAsync(static snapshot => snapshot.Danmaku.IsRecording);
 		await loop.WaitUntilAsync(() => loop.Danmu.Options?.IncludeRaw is true, "raw messages are parsed");
-		await danmu.SendAsync(new DanmuMessage.Raw("DANMU_MSG", """{"cmd":"DANMU_MSG","info":[1]}"""u8.ToArray()));
+		await danmu.SendAsync(new DanmakuMessage.Raw("DANMU_MSG", """{"cmd":"DANMU_MSG","info":[1]}"""u8.ToArray()));
 		loop.Time.Advance(TimeSpan.FromSeconds(1));
-		await danmu.SendAsync(new DanmuMessage.Raw("ROOM_CHANGE", """{"cmd":"ROOM_CHANGE","data":{"title":"new title"}}"""u8.ToArray()));
-		await danmu.SendAsync(new DanmuMessage.RoomChanged("new title", null, null));
-		await danmu.SendAsync(new DanmuMessage.Raw("SEND_GIFT", """{"cmd":"SEND_GIFT"}"""u8.ToArray()));
+		await danmu.SendAsync(new DanmakuMessage.Raw("ROOM_CHANGE", """{"cmd":"ROOM_CHANGE","data":{"title":"new title"}}"""u8.ToArray()));
+		await danmu.SendAsync(new DanmakuMessage.RoomChanged("new title", null, null));
+		await danmu.SendAsync(new DanmakuMessage.Raw("SEND_GIFT", """{"cmd":"SEND_GIFT"}"""u8.ToArray()));
 		danmu.Close();
 		(FakeDanmuConnection reconnected, TimeSpan disconnected) = await loop.AdvanceUntilDanmuReconnectedAsync();
-		await reconnected.SendAsync(new DanmuMessage.Connected(0));
-		await reconnected.SendAsync(new DanmuMessage.LiveStopped(false));
+		await reconnected.SendAsync(new DanmakuMessage.Connected(0));
+		await reconnected.SendAsync(new DanmakuMessage.LiveStopped(false));
 		await loop.WaitUntilAsync(static snapshot => !snapshot.Danmaku.IsRecording);
 		await loop.WaitUntilAsync(() => loop.Danmu.Options?.IncludeRaw is false, "raw messages are no longer parsed");
 
@@ -279,7 +277,7 @@ public sealed class RoomDanmakuRecordingTest
 		loop.Settings = loop.Settings with { IsDanmakuEnabled = false };
 		FakeDanmuConnection danmu = await ConnectAsync(loop);
 		_ = await loop.NextStreamAsync();
-		DanmuReceiveOptions options = await Assert.That(loop.Danmu.Options).IsNotNull();
+		DanmakuReceiveOptions options = await Assert.That(loop.Danmu.Options).IsNotNull();
 		bool idle = options.IncludeChat;
 
 		IDisposable subscription = loop.Session.Danmaku.Subscribe();
@@ -324,7 +322,7 @@ public sealed class RoomDanmakuRecordingTest
 		await loop.WaitUntilAsync(static snapshot => snapshot.Danmaku.IsRecording);
 
 		await danmu.SendAsync(Comment("录着呢"));
-		await danmu.SendAsync(new DanmuMessage.SuperChat(1, new DanmuSender(42, "老板", DanmuGuardLevel.Captain, null), "醒目留言", 30000, TimeSpan.FromSeconds(60)));
+		await danmu.SendAsync(new DanmakuMessage.SuperChat(1, new DanmakuSender(42, "老板", GuardLevel.Captain, null), "醒目留言", 30000, TimeSpan.FromSeconds(60)));
 
 		using IDisposable subscription = loop.Session.Danmaku.Subscribe();
 		IReadOnlyList<LiveDanmakuEntryDto> entries = loop.Session.Danmaku.Feed.GetEntries(0);
@@ -351,19 +349,19 @@ public sealed class RoomDanmakuRecordingTest
 	{
 		loop.Session.Start();
 		FakeDanmuConnection danmu = await loop.Danmu.NextConnectionAsync();
-		await danmu.SendAsync(new DanmuMessage.Connected(0));
+		await danmu.SendAsync(new DanmakuMessage.Connected(0));
 
 		if (masked)
 		{
-			await danmu.SendAsync(new DanmuMessage.LoginNotice());
+			await danmu.SendAsync(new DanmakuMessage.LoginNotice());
 		}
 
 		return danmu;
 	}
 
-	private static DanmuMessage.Comment Comment(string text)
+	private static DanmakuMessage.Comment Comment(string text)
 	{
-		return new DanmuMessage.Comment(new DanmuSender(0, "观***", DanmuGuardLevel.None, null), text, 1, 25, 0xFFFFFF, DateTimeOffset.UnixEpoch, "a16fe0dd", false);
+		return new DanmakuMessage.Comment(new DanmakuSender(0, "观***", GuardLevel.None, null), text, 1, 25, 0xFFFFFF, DateTimeOffset.UnixEpoch, "a16fe0dd", false);
 	}
 
 	private static async Task SendSecondsAsync(RecordingLoopHarness loop, StreamRequest stream, int from, int to)

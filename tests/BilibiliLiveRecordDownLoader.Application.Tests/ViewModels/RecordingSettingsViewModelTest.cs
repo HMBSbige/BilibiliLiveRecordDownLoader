@@ -96,6 +96,8 @@ public sealed class RecordingSettingsViewModelTest
 
 		public bool IsLegacyConfigImported => false;
 
+		public AppConfig LoadedConfig => config;
+
 		public ValueTask<AppConfig> GetAsync(CancellationToken cancellationToken = default)
 		{
 			return ValueTask.FromResult(config);

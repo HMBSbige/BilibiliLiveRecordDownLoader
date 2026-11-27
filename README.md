@@ -36,14 +36,21 @@ flowchart TD
 
     Application --> ApplicationContracts["Application.Contracts"]
     Application --> Domain["Domain"]
-    Application --> BilibiliLive["BilibiliLive"]
-    Application --> MediaToolkit["MediaToolkit"]
     Infrastructure --> Domain
+    Infrastructure --> BilibiliLive["BilibiliLive"]
+    Infrastructure --> MediaToolkit["MediaToolkit"]
     ViewModels --> ApplicationContracts
 
     ApplicationContracts --> DomainShared["Domain.Shared"]
     Domain --> DomainShared
 ```
 
+- `Domain.Shared`：各层共用的枚举、常量和本地化文本
+- `Domain`：配置、录制、弹幕、房间和账号的模型与规则，以及需要外部实现的端口（直播平台、文件与磁盘、媒体处理、更新检查）
+- `Application.Contracts`：界面调用的应用服务接口和 DTO
+- `Application`：用例编排，只依赖领域端口，不直接使用 `BilibiliLive` 和 `MediaToolkit`
+- `Infrastructure`：领域端口的实现，包括哔哩哔哩接口、直播流写盘、弹幕文件、FFmpeg、配置读写和 HTTP 管道；不依赖 `Application`
+- `ViewModels`：界面状态，只依赖 `Application.Contracts`
+- `Views`：组合根和 Avalonia 界面，注册各层服务并提供平台服务
 - `BilibiliLive`：直播间 API、扫码登录、弹幕和直播流读取
 - `MediaToolkit`：FFmpeg 调用，FLV、MPEG-TS、fMP4 的解析与按关键帧切分，fMP4 转 MP4，FLV 音视频分离

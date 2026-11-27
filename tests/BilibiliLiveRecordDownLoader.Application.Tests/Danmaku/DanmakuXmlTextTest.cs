@@ -1,4 +1,4 @@
-using BilibiliLiveRecordDownLoader.Application.Danmaku;
+using BilibiliLiveRecordDownLoader.Infrastructure.Danmaku;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Danmaku;
 

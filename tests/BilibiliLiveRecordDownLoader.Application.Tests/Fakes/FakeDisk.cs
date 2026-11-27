@@ -30,7 +30,7 @@ internal sealed class FakeDisk
 		}
 	}
 
-	[SuppressMessage("Style", "IDE0060", Justification = "签名要对上 LiveRecorder.CreateFile")]
+	[SuppressMessage("Style", "IDE0060", Justification = "签名要对上 BilibiliLiveStreamOpener.CreateFile")]
 	public Stream CreateFile(string path)
 	{
 		return new FakeFile(WriteAsync);

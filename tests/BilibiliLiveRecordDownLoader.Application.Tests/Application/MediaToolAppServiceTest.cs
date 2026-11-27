@@ -2,6 +2,9 @@ using BilibiliLiveRecordDownLoader.Application.Contracts.Media;
 using BilibiliLiveRecordDownLoader.Application.Media;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+using BilibiliLiveRecordDownLoader.Infrastructure.Media;
+using BilibiliLiveRecordDownLoader.Infrastructure.Storage;
+using MediaToolkit;
 using System.Text;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
@@ -12,6 +15,7 @@ public sealed class MediaToolAppServiceTest
 	private const int TestTimeout = 60_000;
 	private const string FailureReason = "muxer does not support the codec";
 	private const string OutputPathFile = "output-path.txt";
+	private const string ArgumentsFile = "arguments.txt";
 
 	// 负载高时启动假 FFmpeg 进程就要好几秒
 	private static readonly TimeSpan ProcessWaitTimeout = TimeSpan.FromSeconds(30);
@@ -278,6 +282,62 @@ public sealed class MediaToolAppServiceTest
 	}
 
 	[Test]
+	public async Task RecordingChaptersGoIntoTheRemuxThroughATemporaryFileAsync(CancellationToken cancellationToken)
+	{
+		using TestDirectory directory = new();
+		string source = WriteFile(directory, "in.flv", "source"u8.ToArray());
+		string destination = directory.Combine("out.mp4");
+		string? chaptersFile = null;
+		IReadOnlyList<MediaChapter>? written = null;
+		MediaToolAppService service = CreateService(directory, exitCode: 0, writeChaptersFile: (file, chapters, ct) =>
+		{
+			chaptersFile = file;
+			written = chapters;
+			return FFmpegMetadata.WriteChaptersFileAsync(file, chapters, ct);
+		});
+
+		BackgroundTaskSnapshot snapshot = await (await service.QueueRemuxAsync(source, destination, false, [new RecordingChapter(TimeSpan.Zero, TimeSpan.FromSeconds(100), "测试标题")])).WaitAsync(cancellationToken);
+
+		string file = await Assert.That(chaptersFile).IsNotNull();
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(snapshot.Status).IsEqualTo(BackgroundTaskStatus.Completed);
+			await Assert.That(snapshot.Title).IsEqualTo(AppLanguage.Current.TaskRemux.ToString("in.flv"));
+			await Assert.That(written).IsEquivalentTo([new MediaChapter(TimeSpan.Zero, TimeSpan.FromSeconds(100), "测试标题")]);
+			await Assert.That(await ReadArgumentsAsync(directory, cancellationToken)).Contains("-map_chapters").And.Contains(file);
+			await Assert.That(File.Exists(file)).IsFalse();
+			await Assert.That(File.Exists(destination)).IsTrue();
+		}
+	}
+
+	[Test]
+	public async Task ChaptersThatCannotBeWrittenAreLeftOutOfTheConversionAsync(CancellationToken cancellationToken)
+	{
+		using TestDirectory directory = new();
+		string source = WriteFile(directory, "in.flv", "source"u8.ToArray());
+		string destination = directory.Combine("out.mp4");
+		string? chaptersFile = null;
+		MediaToolAppService service = CreateService(directory, exitCode: 0, writeChaptersFile: async (file, _, ct) =>
+		{
+			chaptersFile = file;
+			await File.WriteAllTextAsync(file, ";FFMETADATA1\n", ct);
+			throw new IOException("disk full");
+		});
+
+		BackgroundTaskSnapshot snapshot = await (await service.QueueRemuxAsync(source, destination, false, [new RecordingChapter(TimeSpan.Zero, TimeSpan.FromSeconds(60), "title")])).WaitAsync(cancellationToken);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(snapshot.Status).IsEqualTo(BackgroundTaskStatus.Completed);
+			await Assert.That(await ReadArgumentsAsync(directory, cancellationToken)).DoesNotContain("-map_chapters");
+			await Assert.That(chaptersFile).IsNotNull();
+			await Assert.That(File.Exists(chaptersFile)).IsFalse();
+			await Assert.That(File.Exists(destination)).IsTrue();
+		}
+	}
+
+	[Test]
 	[Arguments("a.TS", "a.mp4")]
 	[Arguments("20260102_030405_fmp4.mp4", "20260102_030405.mp4")]
 	[Arguments("a.mp4", null)]
@@ -317,16 +377,20 @@ public sealed class MediaToolAppServiceTest
 		}
 	}
 
-	private static MediaToolAppService CreateService(TestDirectory directory, int exitCode, BackgroundTaskAppService? tasks = null, bool waitsForQuit = false)
+	private static MediaToolAppService CreateService(TestDirectory directory, int exitCode, BackgroundTaskAppService? tasks = null, bool waitsForQuit = false, Func<string, IReadOnlyList<MediaChapter>, CancellationToken, Task>? writeChaptersFile = null)
 	{
 		AppConfig config = AppConfig.CreateDefault();
 		config.FFmpegPath = CreateFakeFFmpeg(directory, exitCode, waitsForQuit);
-		return new MediaToolAppService(new FFmpegProvider(new FakeConfigManager(config)), tasks ?? CreateTasks(), NullLogger<MediaToolAppService>.Instance);
+		FFmpegMediaProcessor processor = new(new FakeConfigManager(config), NullLogger<FFmpegMediaProcessor>.Instance)
+		{
+			WriteChaptersFile = writeChaptersFile ?? FFmpegMetadata.WriteChaptersFileAsync
+		};
+		return new MediaToolAppService(processor, new RecordingFileSystem(), tasks ?? CreateTasks(), NullLogger<MediaToolAppService>.Instance);
 	}
 
 	private static MediaToolAppService CreateServiceWithoutFFmpeg(BackgroundTaskAppService tasks)
 	{
-		return new MediaToolAppService(new FFmpegProvider(new FakeConfigManager()), tasks, NullLogger<MediaToolAppService>.Instance);
+		return new MediaToolAppService(new FFmpegMediaProcessor(new FakeConfigManager(), NullLogger<FFmpegMediaProcessor>.Instance), new RecordingFileSystem(), tasks, NullLogger<MediaToolAppService>.Instance);
 	}
 
 	private static BackgroundTaskAppService CreateTasks()
@@ -340,11 +404,11 @@ public sealed class MediaToolAppServiceTest
 		{
 			// set /p 读到管道里已有的字节就返回，不等换行
 			string wait = waitsForQuit ? "set /p quit=\r\n" : string.Empty;
-			return WriteFile(directory, "ffmpeg.cmd", Encoding.ASCII.GetBytes($"@echo off\r\nfor %%a in (%*) do set \"last=%%~a\"\r\n>\"%last%\" echo partial\r\n>\"%~dp0{OutputPathFile}\" echo %last%\r\n>&2 echo {FailureReason}\r\n{wait}exit /b {exitCode}\r\n"));
+			return WriteFile(directory, "ffmpeg.cmd", Encoding.ASCII.GetBytes($"@echo off\r\nfor %%a in (%*) do set \"last=%%~a\"\r\n>\"%last%\" echo partial\r\n>\"%~dp0{OutputPathFile}\" echo %last%\r\n>\"%~dp0{ArgumentsFile}\" echo %*\r\n>&2 echo {FailureReason}\r\n{wait}exit /b {exitCode}\r\n"));
 		}
 
 		string readQuit = waitsForQuit ? "head -c 1 >/dev/null\n" : string.Empty;
-		string path = WriteFile(directory, "ffmpeg", Encoding.ASCII.GetBytes($"#!/bin/sh\nfor last; do :; done\necho partial > \"$last\"\necho \"$last\" > \"$(dirname \"$0\")/{OutputPathFile}\"\necho '{FailureReason}' >&2\n{readQuit}exit {exitCode}\n"));
+		string path = WriteFile(directory, "ffmpeg", Encoding.ASCII.GetBytes($"#!/bin/sh\nfor last; do :; done\necho partial > \"$last\"\necho \"$last\" > \"$(dirname \"$0\")/{OutputPathFile}\"\necho \"$@\" > \"$(dirname \"$0\")/{ArgumentsFile}\"\necho '{FailureReason}' >&2\n{readQuit}exit {exitCode}\n"));
 		File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 		return path;
 	}
@@ -352,6 +416,11 @@ public sealed class MediaToolAppServiceTest
 	private static async Task<string> ReadOutputPathAsync(TestDirectory directory, CancellationToken cancellationToken)
 	{
 		return (await File.ReadAllTextAsync(directory.Combine(OutputPathFile), cancellationToken)).Trim();
+	}
+
+	private static Task<string> ReadArgumentsAsync(TestDirectory directory, CancellationToken cancellationToken)
+	{
+		return File.ReadAllTextAsync(directory.Combine(ArgumentsFile), cancellationToken);
 	}
 
 	private static async Task<string> WaitForOutputPathAsync(TestDirectory directory, CancellationToken cancellationToken)

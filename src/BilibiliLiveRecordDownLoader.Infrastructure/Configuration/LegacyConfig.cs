@@ -1,5 +1,3 @@
-using BilibiliLiveRecordDownLoader.Domain.Shared.Recording;
-
 namespace BilibiliLiveRecordDownLoader.Infrastructure.Configuration;
 
 // 3.x 的 WPF 版：属性名和类里的一样，枚举写成数字，等于默认值的不写；没写的项除画质外两边默认值相同

@@ -89,7 +89,7 @@ public sealed class CandidatePoolTest
 		}
 	}
 
-	// RecordingEnd 是 internal 类型，不能做 public 测试方法的参数；QualityRestriction 的实例不能写进特性参数
+	// RecordingEnd 和 QualityRestriction 的实例都不能写进特性参数
 	[Test]
 	[Arguments(true, false, false, "Fmp4@a.test?sign=1", 1, DisplayName = "Long recording keeps the batch and starts over from the preferred host")]
 	[Arguments(true, true, false, "Fmp4@a.test?sign=1", 1, DisplayName = "Long recording ending in a write failure starts over from the preferred host")]

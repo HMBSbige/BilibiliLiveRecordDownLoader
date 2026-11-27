@@ -1,5 +1,4 @@
-using BilibiliLiveRecordDownLoader.Application.Danmaku;
-using BilibiliLiveRecordDownLoader.Application.Recording;
+using BilibiliLiveRecordDownLoader.Infrastructure.Danmaku.Subtitles;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -8,7 +7,7 @@ namespace BilibiliLiveRecordDownLoader.Application.Tests.Danmaku;
 
 public sealed partial class DanmakuAssMessagesTest
 {
-	private static readonly DanmakuAssLabels Labels = new
+	private static readonly DanmakuSubtitleLabels Labels = new
 	(
 		static (user, level, months, isRenewal) => $@"{user} {(isRenewal ? @"续费了" : @"开通了")}{level switch { GuardLevel.Governor => @"总督", GuardLevel.Admiral => @"提督", GuardLevel.Captain => @"舰长", _ => throw new UnreachableException() }}{(months > 1 ? $@"×{months}个月" : string.Empty)}",
 		static (user, gift, count) => $@"{user} 投喂 {gift} ×{count}"

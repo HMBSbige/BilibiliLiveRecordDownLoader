@@ -1,4 +1,3 @@
-using BilibiliLive.Models;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Logging;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,11 +18,12 @@ public sealed class RoomSessionLoggingTest
 			.AddLogging(builder => builder.AddProvider(logs))
 			.AddSingleton<IAppConfigManager, FakeConfigManager>()
 			.AddSingleton<INotificationService, RecordingNotifications>()
+			.AddInfrastructure()
 			.AddApplication()
 			.BuildServiceProvider();
 		await using RoomSession session = services.GetRequiredService<RoomSessionFactory>().Create(new RoomConfig { RoomId = ExpectedRoomId }, static () => { });
 
-		session.Apply(new LiveRoomInfo(ExpectedRoomId, 0, 1, "streamer", "title", Bili.LiveStatus.Idle));
+		session.Apply(new LiveRoomInfo(ExpectedRoomId, 0, 1, "streamer", "title", LiveStatus.Idle));
 
 		await Assert.That(logs.Entries).Count().IsEqualTo(2).And.All(static entry => entry.RoomId is ExpectedRoomId);
 	}

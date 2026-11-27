@@ -1,5 +1,5 @@
 using BilibiliLiveRecordDownLoader.Application;
-using BilibiliLiveRecordDownLoader.Infrastructure.Configuration;
+using BilibiliLiveRecordDownLoader.Infrastructure;
 
 namespace BilibiliLiveRecordDownLoader.Views;
 
@@ -7,7 +7,7 @@ public static class ViewsServiceCollectionExtensions
 {
 	public static IServiceCollection AddViews(this IServiceCollection services, AppStartupOptions startupOptions)
 	{
-		services.AddAppConfiguration();
+		services.AddInfrastructure();
 		services.AddApplication();
 		services.AddViewModels();
 

@@ -1,4 +1,4 @@
-using BilibiliLiveRecordDownLoader.Application.Danmaku;
+using BilibiliLiveRecordDownLoader.Infrastructure.Danmaku;
 using System.Globalization;
 using System.Text;
 

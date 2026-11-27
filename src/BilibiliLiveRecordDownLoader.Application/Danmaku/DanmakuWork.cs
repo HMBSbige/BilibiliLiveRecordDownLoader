@@ -8,9 +8,9 @@ internal sealed record DanmakuSegment(string Path, VideoResolution? Resolution, 
 
 internal closed record DanmakuWork
 {
-	public sealed record Received(DanmuMessage Message) : DanmakuWork;
+	public sealed record Received(DanmakuMessage Message) : DanmakuWork;
 
-	public sealed record Disconnected(DanmuReceiveTime Time) : DanmakuWork;
+	public sealed record Disconnected(DanmakuReceiveTime Time) : DanmakuWork;
 
 	public sealed record TitleChanged(string Title, long Timestamp) : DanmakuWork;
 

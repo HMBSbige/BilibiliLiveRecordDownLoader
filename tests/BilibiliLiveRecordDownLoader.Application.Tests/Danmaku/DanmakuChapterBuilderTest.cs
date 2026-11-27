@@ -1,5 +1,3 @@
-using BilibiliLiveRecordDownLoader.Application.Danmaku;
-
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Danmaku;
 
 public sealed class DanmakuChapterBuilderTest
@@ -22,9 +20,9 @@ public sealed class DanmakuChapterBuilderTest
 			DanmakuSamples.Comment(700)
 		];
 
-		IReadOnlyList<MediaChapter> chapters = DanmakuChapterBuilder.Build(@"直播标题", records, [Highlight(1210, @"草"), Highlight(300, @"好耶")], TimeSpan.FromSeconds(1800), Names);
+		IReadOnlyList<RecordingChapter> chapters = DanmakuChapterBuilder.Build(@"直播标题", records, [Highlight(1210, @"草"), Highlight(300, @"好耶")], TimeSpan.FromSeconds(1800), Names);
 
-		MediaChapter[] expected =
+		RecordingChapter[] expected =
 		[
 			new(TimeSpan.Zero, TimeSpan.FromSeconds(290), @"直播标题"),
 			new(TimeSpan.FromSeconds(290), TimeSpan.FromSeconds(600), @"高能：好耶"),
@@ -39,9 +37,9 @@ public sealed class DanmakuChapterBuilderTest
 	{
 		DanmakuRecord[] records = [new DanmakuRecord.TitleChange(TimeSpan.FromSeconds(200), @"直播标题"), new DanmakuRecord.TitleChange(TimeSpan.FromSeconds(100), @"新标题")];
 
-		IReadOnlyList<MediaChapter> chapters = DanmakuChapterBuilder.Build(@"直播标题", records, [], TimeSpan.FromSeconds(300), Names);
+		IReadOnlyList<RecordingChapter> chapters = DanmakuChapterBuilder.Build(@"直播标题", records, [], TimeSpan.FromSeconds(300), Names);
 
-		MediaChapter[] expected =
+		RecordingChapter[] expected =
 		[
 			new(TimeSpan.Zero, TimeSpan.FromSeconds(100), @"直播标题"),
 			new(TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(200), @"标题：新标题"),
@@ -55,7 +53,7 @@ public sealed class DanmakuChapterBuilderTest
 	{
 		DanmakuRecord[] records = [new DanmakuRecord.TitleChange(TimeSpan.FromSeconds(100), @"直播标题"), new DanmakuRecord.TitleChange(TimeSpan.FromSeconds(200), @"新标题"), new DanmakuRecord.TitleChange(TimeSpan.FromSeconds(300), @"新标题")];
 
-		IReadOnlyList<MediaChapter> chapters = DanmakuChapterBuilder.Build(@"直播标题", records, [], TimeSpan.FromSeconds(400), Names);
+		IReadOnlyList<RecordingChapter> chapters = DanmakuChapterBuilder.Build(@"直播标题", records, [], TimeSpan.FromSeconds(400), Names);
 
 		await Assert.That(chapters.Select(static chapter => chapter.Title)).IsEquivalentTo([@"直播标题", @"标题：新标题"], CollectionOrdering.Matching);
 	}
@@ -65,9 +63,9 @@ public sealed class DanmakuChapterBuilderTest
 	{
 		DanmakuRecord[] records = [new DanmakuRecord.TitleChange(TimeSpan.FromSeconds(100), @"新标题")];
 
-		IReadOnlyList<MediaChapter> chapters = DanmakuChapterBuilder.Build(@"直播标题", records, [Highlight(15, @"开场"), Highlight(120, @"草")], TimeSpan.FromSeconds(400), Names);
+		IReadOnlyList<RecordingChapter> chapters = DanmakuChapterBuilder.Build(@"直播标题", records, [Highlight(15, @"开场"), Highlight(120, @"草")], TimeSpan.FromSeconds(400), Names);
 
-		MediaChapter[] expected =
+		RecordingChapter[] expected =
 		[
 			new(TimeSpan.Zero, TimeSpan.FromSeconds(100), @"直播标题 / 高能：开场"),
 			new(TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(400), @"标题：新标题 / 高能：草")
@@ -80,12 +78,12 @@ public sealed class DanmakuChapterBuilderTest
 	{
 		DanmakuRecord[] records = [.. Enumerable.Range(1, 400).Select(static i => new DanmakuRecord.TitleChange(TimeSpan.FromSeconds(i * 20), $@"标题{i}"))];
 
-		IReadOnlyList<MediaChapter> chapters = DanmakuChapterBuilder.Build(@"直播标题", records, [], TimeSpan.FromHours(3), Names);
+		IReadOnlyList<RecordingChapter> chapters = DanmakuChapterBuilder.Build(@"直播标题", records, [], TimeSpan.FromHours(3), Names);
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(chapters).Count().IsEqualTo(DanmakuChapterBuilder.MaxChapters);
-			await Assert.That(chapters[^1]).IsEqualTo(new MediaChapter(TimeSpan.FromSeconds(254 * 20), TimeSpan.FromHours(3), @"标题：标题254"));
+			await Assert.That(chapters[^1]).IsEqualTo(new RecordingChapter(TimeSpan.FromSeconds(254 * 20), TimeSpan.FromHours(3), @"标题：标题254"));
 		}
 	}
 
@@ -94,16 +92,16 @@ public sealed class DanmakuChapterBuilderTest
 	{
 		DanmakuRecord[] records = [new DanmakuRecord.TitleChange(TimeSpan.FromSeconds(500), @"太晚了")];
 
-		IReadOnlyList<MediaChapter> chapters = DanmakuChapterBuilder.Build(@"直播标题", records, [Highlight(600, @"也太晚了")], TimeSpan.FromSeconds(400), Names);
+		IReadOnlyList<RecordingChapter> chapters = DanmakuChapterBuilder.Build(@"直播标题", records, [Highlight(600, @"也太晚了")], TimeSpan.FromSeconds(400), Names);
 
-		await Assert.That(chapters).IsEquivalentTo([new MediaChapter(TimeSpan.Zero, TimeSpan.FromSeconds(400), @"直播标题")]);
+		await Assert.That(chapters).IsEquivalentTo([new RecordingChapter(TimeSpan.Zero, TimeSpan.FromSeconds(400), @"直播标题")]);
 	}
 
 	[Test]
 	public async Task WithoutADurationTheLastChapterEndsAfterTheLastRecordAsync()
 	{
-		IReadOnlyList<MediaChapter> chapters = DanmakuChapterBuilder.Build(@"直播标题", [DanmakuSamples.Comment(42)], [], null, Names);
+		IReadOnlyList<RecordingChapter> chapters = DanmakuChapterBuilder.Build(@"直播标题", [DanmakuSamples.Comment(42)], [], null, Names);
 
-		await Assert.That(chapters).IsEquivalentTo([new MediaChapter(TimeSpan.Zero, TimeSpan.FromSeconds(43), @"直播标题")]);
+		await Assert.That(chapters).IsEquivalentTo([new RecordingChapter(TimeSpan.Zero, TimeSpan.FromSeconds(43), @"直播标题")]);
 	}
 }

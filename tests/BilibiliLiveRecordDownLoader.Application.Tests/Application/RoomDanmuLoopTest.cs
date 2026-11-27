@@ -1,9 +1,7 @@
-using BilibiliLive.Danmu;
-using BilibiliLiveRecordDownLoader.Application.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
+using BilibiliLiveRecordDownLoader.Infrastructure.Danmaku;
 using System.Net;
 using System.Text;
-using DanmuGuardLevel = BilibiliLive.Danmu.GuardLevel;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
 
@@ -11,7 +9,7 @@ public sealed class RoomDanmuLoopTest
 {
 	private const string OfflineRoomInfo = """{"code":0,"data":{"by_room_ids":{"22907643":{"room_id":22907643,"uid":1,"uname":"streamer","title":"title","live_status":0}}}}""";
 
-	private static readonly DanmuSender Viewer = new(42, "观众昵称", DanmuGuardLevel.None, null);
+	private static readonly DanmakuSender Viewer = new(42, "观众昵称", GuardLevel.None, null);
 
 	[Test]
 	public async Task ChangingTheMonitorIntervalsKeepsTheDanmuConnectionAsync(CancellationToken cancellationToken)
@@ -38,9 +36,9 @@ public sealed class RoomDanmuLoopTest
 
 		for (int i = 0; i < 2; ++i)
 		{
-			await danmu.SendAsync(new DanmuMessage.Connected(0));
-			await danmu.SendAsync(new DanmuMessage.Raw("LOG_IN_NOTICE", """{"cmd":"LOG_IN_NOTICE"}"""u8.ToArray()));
-			await danmu.SendAsync(new DanmuMessage.LoginNotice());
+			await danmu.SendAsync(new DanmakuMessage.Connected(0));
+			await danmu.SendAsync(new DanmakuMessage.Raw("LOG_IN_NOTICE", """{"cmd":"LOG_IN_NOTICE"}"""u8.ToArray()));
+			await danmu.SendAsync(new DanmakuMessage.LoginNotice());
 			danmu.Close();
 			(danmu, waited) = await loop.AdvanceUntilDanmuReconnectedAsync();
 		}
@@ -60,7 +58,7 @@ public sealed class RoomDanmuLoopTest
 		await loop.WaitUntilAsync(static snapshot => snapshot.LiveStatus is LiveStatus.Idle);
 
 		loop.StartStreaming();
-		await danmu.SendAsync(new DanmuMessage.LiveStarted());
+		await danmu.SendAsync(new DanmakuMessage.LiveStarted());
 		await StartRecordingAsync(loop);
 		await loop.StopAsync();
 
@@ -120,7 +118,7 @@ public sealed class RoomDanmuLoopTest
 		loop.RoomInfo = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new DeferredContent(OfflineRoomInfo, answered.Task.WaitAsync) };
 
 		Task refresh = loop.Session.RefreshAsync(cancellationToken);
-		await danmu.SendAsync(new DanmuMessage.LiveStarted());
+		await danmu.SendAsync(new DanmakuMessage.LiveStarted());
 		answered.SetResult();
 		await refresh;
 
@@ -142,7 +140,7 @@ public sealed class RoomDanmuLoopTest
 		loop.RoomInfo = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new DeferredContent(OfflineRoomInfo, answered.Task.WaitAsync) };
 
 		Task refresh = loop.Session.RefreshAsync(cancellationToken);
-		loop.Session.Handle(new DanmuMessage.RoomChanged("danmu title", null, null));
+		loop.Session.Handle(new DanmakuMessage.RoomChanged("danmu title", null, null));
 		answered.SetResult();
 		await refresh;
 
@@ -162,9 +160,9 @@ public sealed class RoomDanmuLoopTest
 		await StartRecordingAsync(loop);
 
 		await danmu.SendAsync(Comment(Viewer, "弹幕内容"));
-		await danmu.SendAsync(new DanmuMessage.SuperChat(1, Viewer, "醒目留言内容", 30000, TimeSpan.FromSeconds(60)));
-		await danmu.SendAsync(new DanmuMessage.Gift(Viewer, "礼物名称", 1, 1000, DanmuCoinType.Gold));
-		await danmu.SendAsync(new DanmuMessage.GuardBought(Viewer, DanmuGuardLevel.Captain, 1, 198000, false));
+		await danmu.SendAsync(new DanmakuMessage.SuperChat(1, Viewer, "醒目留言内容", 30000, TimeSpan.FromSeconds(60)));
+		await danmu.SendAsync(new DanmakuMessage.Gift(Viewer, "礼物名称", 1, 1000));
+		await danmu.SendAsync(new DanmakuMessage.GuardBought(Viewer, GuardLevel.Captain, 1, 198000, false));
 		await loop.StopAsync();
 
 		string[] logs = [.. loop.Logs.Select(static log => $"{log.Message} {log.Exception}")];
@@ -181,7 +179,7 @@ public sealed class RoomDanmuLoopTest
 	{
 		loop.Session.Start();
 		FakeDanmuConnection danmu = await loop.Danmu.NextConnectionAsync();
-		await danmu.SendAsync(new DanmuMessage.Connected(0));
+		await danmu.SendAsync(new DanmakuMessage.Connected(0));
 		return danmu;
 	}
 
@@ -199,9 +197,9 @@ public sealed class RoomDanmuLoopTest
 		return FlvSamples.PaddedVideo(VideoPacket.KeyFrame, timestamp, 40 << 10);
 	}
 
-	private static DanmuMessage.Comment Comment(DanmuSender sender, string text)
+	private static DanmakuMessage.Comment Comment(DanmakuSender sender, string text)
 	{
-		return new DanmuMessage.Comment(sender, text, 1, 25, 0xFFFFFF, DateTimeOffset.UnixEpoch, "a16fe0dd", false);
+		return new DanmakuMessage.Comment(sender, text, 1, 25, 0xFFFFFF, DateTimeOffset.UnixEpoch, "a16fe0dd", false);
 	}
 
 	private sealed class DeferredContent(string body, Func<CancellationToken, Task> wait) : HttpContent
