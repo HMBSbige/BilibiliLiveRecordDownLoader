@@ -1,4 +1,5 @@
 using BilibiliLive.Streams;
+using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Infrastructure.Bilibili;
 using BilibiliLiveRecordDownLoader.Infrastructure.Recording;
 using System.IO.Pipelines;
@@ -12,6 +13,8 @@ public sealed class RecordingWriteBufferTest
 
 	private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(5);
 
+	private static readonly TimeSpan ShortDrainTimeout = TimeSpan.FromMilliseconds(100);
+
 	[Test]
 	public async Task NetworkKeepsReceivingWhileTheDiskStallsThenEverythingIsWrittenAsync(CancellationToken cancellationToken)
 	{
@@ -19,7 +22,7 @@ public sealed class RecordingWriteBufferTest
 		GatedStream output = new();
 		Progress progress = new(session.Length);
 
-		Task<StreamEndReason> copy = CopyAsync(session, output, progress, DrainTimeout, cancellationToken);
+		Task<StreamEndReason> copy = CopyAsync(session, output, progress, DrainTimeout, TimeProvider.System, cancellationToken);
 		await progress.Reached.WaitAsync(TestWait.DefaultTimeout, cancellationToken);
 		(int WrittenLength, bool IsFinished) whileStalled = (output.Written.Length, copy.IsCompleted);
 		output.Open();
@@ -42,7 +45,7 @@ public sealed class RecordingWriteBufferTest
 		Progress progress = new(session.Length);
 		using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-		Task<StreamEndReason> copy = CopyAsync(session, output, progress, DrainTimeout, stop.Token);
+		Task<StreamEndReason> copy = CopyAsync(session, output, progress, DrainTimeout, TimeProvider.System, stop.Token);
 		await progress.Reached.WaitAsync(TestWait.DefaultTimeout, cancellationToken);
 		await stop.CancelAsync();
 		output.Open();
@@ -59,7 +62,7 @@ public sealed class RecordingWriteBufferTest
 		GatedStream output = new();
 		using CancellationTokenSource idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-		Task<StreamEndReason> copy = CopyAsync(session, output, new Progress(), DrainTimeout, idle.Token);
+		Task<StreamEndReason> copy = CopyAsync(session, output, new Progress(), DrainTimeout, TimeProvider.System, idle.Token);
 		await session.Stalled.WaitAsync(cancellationToken);
 		await idle.CancelAsync();
 		output.Open();
@@ -74,7 +77,7 @@ public sealed class RecordingWriteBufferTest
 		GatedStream output = new(new IOException("disk full"), new IOException("still full"));
 		output.Open();
 
-		await Assert.That(() => CopyAsync(session, output, new Progress(), DrainTimeout, cancellationToken)).Throws<RecordingWriteException>().WithInnerException().WithMessage("disk full");
+		await Assert.That(() => CopyAsync(session, output, new Progress(), DrainTimeout, TimeProvider.System, cancellationToken)).Throws<RecordingWriteException>().WithInnerException().WithMessage("disk full");
 		await Assert.That(session.WasCancelled).IsTrue();
 	}
 
@@ -85,7 +88,7 @@ public sealed class RecordingWriteBufferTest
 		GatedStream output = new(closeFailure: new IOException("disk full"));
 		output.Open();
 
-		await Assert.That(() => CopyAsync(session, output, new Progress(), DrainTimeout, cancellationToken)).Throws<RecordingWriteException>().WithInnerException().WithMessage("disk full");
+		await Assert.That(() => CopyAsync(session, output, new Progress(), DrainTimeout, TimeProvider.System, cancellationToken)).Throws<RecordingWriteException>().WithInnerException().WithMessage("disk full");
 	}
 
 	[Test]
@@ -95,7 +98,7 @@ public sealed class RecordingWriteBufferTest
 		GatedStream output = new();
 		output.Open();
 
-		await Assert.That(() => CopyAsync(session, output, new Progress(), DrainTimeout, cancellationToken)).ThrowsExactly<IOException>().WithMessage("connection reset");
+		await Assert.That(() => CopyAsync(session, output, new Progress(), DrainTimeout, TimeProvider.System, cancellationToken)).ThrowsExactly<IOException>().WithMessage("connection reset");
 		byte[] written = output.Written;
 		await Assert.That((written.Length, written.AsSpan().CommonPrefixLength(session.Data))).IsEqualTo((session.Data.Length, session.Data.Length));
 	}
@@ -107,10 +110,12 @@ public sealed class RecordingWriteBufferTest
 		GatedStream output = new();
 		Progress progress = new(session.Length);
 		using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		DelayTrackingTimeProvider time = new();
 
-		Task<StreamEndReason> copy = CopyAsync(session, output, progress, TimeSpan.FromMilliseconds(100), stop.Token);
+		Task<StreamEndReason> copy = CopyAsync(session, output, progress, ShortDrainTimeout, time, stop.Token);
 		await progress.Reached.WaitAsync(TestWait.DefaultTimeout, cancellationToken);
 		await stop.CancelAsync();
+		await time.AdvanceThroughAsync(await time.WaitForDelayAsync(ShortDrainTimeout, cancellationToken), cancellationToken);
 
 		await Assert.ThrowsExactlyAsync<RecordingWriteException>(() => copy);
 		output.Open();
@@ -123,19 +128,21 @@ public sealed class RecordingWriteBufferTest
 		GatedStream output = new(new IOException("the network name is no longer available"));
 		Progress progress = new(session.Length);
 		using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		DelayTrackingTimeProvider time = new();
 
-		Task<StreamEndReason> copy = CopyAsync(session, output, progress, TimeSpan.FromMilliseconds(100), stop.Token);
+		Task<StreamEndReason> copy = CopyAsync(session, output, progress, ShortDrainTimeout, time, stop.Token);
 		await progress.Reached.WaitAsync(TestWait.DefaultTimeout, cancellationToken);
 		await stop.CancelAsync();
+		await time.AdvanceThroughAsync(await time.WaitForDelayAsync(ShortDrainTimeout, cancellationToken), cancellationToken);
 		await Assert.ThrowsExactlyAsync<RecordingWriteException>(() => copy);
 		output.Open();
 
 		await Assert.That(output.Closed.WaitAsync(TestWait.DefaultTimeout, cancellationToken)).ThrowsNothing();
 	}
 
-	private static Task<StreamEndReason> CopyAsync(LiveStreamSession session, Stream file, IProgress<long> progress, TimeSpan drainTimeout, CancellationToken cancellationToken)
+	private static Task<StreamEndReason> CopyAsync(LiveStreamSession session, Stream file, IProgress<long> progress, TimeSpan drainTimeout, TimeProvider timeProvider, CancellationToken cancellationToken)
 	{
-		return RecordingWriteBuffer.CopyAsync(session, new SingleFileOutput(file), progress, new Progress(), drainTimeout, cancellationToken);
+		return RecordingWriteBuffer.CopyAsync(session, new SingleFileOutput(file), progress, new Progress(), drainTimeout, timeProvider, cancellationToken);
 	}
 
 	private sealed class SingleFileOutput(Stream file) : RecordingOutput

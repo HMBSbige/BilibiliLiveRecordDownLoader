@@ -1,16 +1,14 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 
-internal sealed class FakeDanmuSource(TimeProvider time)
+internal sealed class FakeDanmuSource(TimeProvider time) : IDanmakuSource
 {
 	private readonly Channel<FakeDanmuConnection> _connections = Channel.CreateUnbounded<FakeDanmuConnection>();
 
 	public DanmakuReceiveOptions? Options { get; private set; }
 
-	[SuppressMessage("Style", "IDE0060", Justification = "签名要对上 RoomSessionServices.ReceiveDanmu")]
 	public async IAsyncEnumerable<DanmakuMessage> ReceiveAsync(long roomId, DanmakuReceiveOptions options, [EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		Options = options;

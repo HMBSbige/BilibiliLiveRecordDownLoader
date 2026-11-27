@@ -40,44 +40,50 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 	private readonly CancellationTokenSource _lifetime;
 	private readonly RecordingPostProcessor _postProcessor;
 	private readonly Func<HttpRequestMessage, HttpResponseMessage>? _respondStream;
+	private readonly FakeConfigManager _configManager;
 	private int _playInfoRequests;
 	private volatile bool _isLive = true;
 	private RoomConfig _settings;
 
 	/// <param name="streams">其中的 $SIGN 换成第几次请求候选流</param>
-	public RecordingLoopHarness(CancellationToken cancellationToken, Func<string, Stream>? createFile = null, bool isNotificationEnabled = false, IRecordingRemuxQueue? remuxes = null, string streams = DefaultStreams, Func<HttpRequestMessage, HttpResponseMessage>? respondStream = null)
+	/// <param name="configure">在交给房间之前设置配置的初始值；之后要改配置用 <see cref="UpdateConfigAsync"/></param>
+	public RecordingLoopHarness(CancellationToken cancellationToken, Func<string, Stream>? createFile = null, bool isNotificationEnabled = false, IRecordingRemuxQueue? remuxes = null, string streams = DefaultStreams, Func<HttpRequestMessage, HttpResponseMessage>? respondStream = null, Action<AppConfig>? configure = null)
 	{
 		_lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		Streams = streams;
 		_respondStream = respondStream;
-		Config.RecordDirectory = _directory.Root;
-
-		FakeConfigManager configManager = new(Config);
+		AppConfig config = AppConfig.CreateDefault();
+		config.RecordDirectory = _directory.Root;
+		configure?.Invoke(config);
+		_configManager = new FakeConfigManager(config);
 
 		BilibiliLivePlatform platform = new(new BilibiliApiClient(new HttpClient(new Handler(RespondApiAsync)), Time));
 		RecordingFileSystem fileSystem = new();
 		BilibiliLiveStreamOpener opener = new(new StreamClientFactory(new Handler(RespondStreamAsync)), Time, new CapturingLogger<BilibiliLiveStreamOpener>(Logs, RecorderLogs))
 		{
 			CreateFile = createFile ?? BilibiliLiveStreamConnection.CreateRecordingFile,
-			DrainTimeout = TimeSpan.FromSeconds(1)
+			DrainTimeout = TimeSpan.FromSeconds(1),
+			// 磁盘卡住时，停止房间要靠排空超时才能结束，这时没有人推进假时钟
+			DrainTimeProvider = TimeProvider.System
 		};
-		LiveRecorder recorder = new(platform, opener, fileSystem, configManager, Time, new CapturingLogger<LiveRecorder>(Logs, RecorderLogs));
+		LiveRecorder recorder = new(platform, opener, fileSystem, _configManager, Time, new CapturingLogger<LiveRecorder>(Logs, RecorderLogs));
 
 		Danmu = new FakeDanmuSource(Time);
 		DanmakuFileStore danmakuFiles = new(Time);
-		_postProcessor = new RecordingPostProcessor(danmakuFiles, new AssSubtitleWriter(), fileSystem, new FFmpegMediaProcessor(configManager, new CapturingLogger<FFmpegMediaProcessor>(Logs)), remuxes ?? new UnusedRemuxQueue(), configManager, Notifications, new CapturingLogger<RecordingPostProcessor>(Logs));
+		_postProcessor = new RecordingPostProcessor(danmakuFiles, new AssSubtitleWriter(), fileSystem, new FFmpegMediaProcessor(_configManager, new CapturingLogger<FFmpegMediaProcessor>(Logs)), remuxes ?? new UnusedRemuxQueue(), _configManager, Notifications, new CapturingLogger<RecordingPostProcessor>(Logs));
 		RoomSessionServices services = new
 		(
 			platform,
-			Danmu.ReceiveAsync,
+			Danmu,
 			recorder,
 			_postProcessor,
 			danmakuFiles,
 			fileSystem,
-			new LowDiskSpaceMonitor(new UnknownDiskSpace(), configManager, Notifications, Time, new CapturingLogger<LowDiskSpaceMonitor>(Logs)),
+			new LowDiskSpaceMonitor(new UnknownDiskSpace(), _configManager, Notifications, Time, new CapturingLogger<LowDiskSpaceMonitor>(Logs)),
 			Notifications,
-			configManager,
+			_configManager,
 			Time,
+			Random.Shared,
 			new CapturingLogger<RoomSession>(Logs)
 		);
 
@@ -88,7 +94,8 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 
 	public DelayTrackingTimeProvider Time { get; } = new();
 
-	public AppConfig Config { get; } = AppConfig.CreateDefault();
+	// 只用来读；要改配置用 UpdateConfigAsync
+	public AppConfig Config => _configManager.LoadedConfig;
 
 	public string Streams { get => Volatile.Read(ref field); set => Volatile.Write(ref field, value); }
 
@@ -132,6 +139,18 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 
 	public ConcurrentQueue<Uri> StreamRequests { get; } = new();
 
+	// 房间拿着配置管理器读配置，改配置要经过它，不能直接改读到的实例
+	public ValueTask UpdateConfigAsync(Action<AppConfig> update)
+	{
+		return _configManager.UpdateAsync(update, _lifetime.Token);
+	}
+
+	// 给不能等待的同步回调用；假的配置管理器同步完成更新，不会阻塞
+	public void UpdateConfig(Action<AppConfig> update)
+	{
+		UpdateConfigAsync(update).AsTask().GetAwaiter().GetResult();
+	}
+
 	public void GoLive()
 	{
 		_isLive = true;
@@ -155,13 +174,15 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 
 	public static RecordingLoopHarness CreateSplitting(IRecordingRemuxQueue remuxes, CancellationToken cancellationToken, Func<string, Stream>? createFile = null)
 	{
-		RecordingLoopHarness loop = new(cancellationToken, createFile, remuxes: remuxes);
+		RecordingLoopHarness loop = new(cancellationToken, createFile, remuxes: remuxes, configure: static config =>
+		{
+			config.SplitMode = RecordingSplitMode.Duration;
+			config.SplitDuration = TimeSpan.FromMinutes(1);
+			config.ConvertToMp4 = true;
+			config.IncludeTitleInFileName = false;
+		});
 		loop.Time.SetUtcNow(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
 		loop.Time.SetLocalTimeZone(TimeZoneInfo.Utc);
-		loop.Config.SplitMode = RecordingSplitMode.Duration;
-		loop.Config.SplitDuration = TimeSpan.FromMinutes(1);
-		loop.Config.ConvertToMp4 = true;
-		loop.Config.IncludeTitleInFileName = false;
 
 		// 一次推进一分多钟，不能被当成空闲
 		loop.Settings = loop.Settings with { StreamIdleTimeout = TimeSpan.FromHours(1) };

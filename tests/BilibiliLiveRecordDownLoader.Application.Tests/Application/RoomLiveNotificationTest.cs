@@ -85,8 +85,7 @@ public sealed class RoomLiveNotificationTest
 
 	private static RecordingLoopHarness CreateOffline(CancellationToken cancellationToken, bool isRoomNotificationEnabled = true, bool isTitleNotificationEnabled = true)
 	{
-		RecordingLoopHarness loop = new(cancellationToken, isNotificationEnabled: isRoomNotificationEnabled);
-		loop.Config.NotifyOnTitleChange = isTitleNotificationEnabled;
+		RecordingLoopHarness loop = new(cancellationToken, isNotificationEnabled: isRoomNotificationEnabled, configure: config => config.NotifyOnTitleChange = isTitleNotificationEnabled);
 		loop.GoOffline();
 		return loop;
 	}

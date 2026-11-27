@@ -15,7 +15,7 @@ public sealed class RoomDanmakuRecordingTest
 	{
 		RecordingMediaTools mediaTools = new();
 		await using RecordingLoopHarness loop = Create(mediaTools, cancellationToken);
-		loop.Config.WriteChaptersOnConvert = true;
+		await loop.UpdateConfigAsync(static config => config.WriteChaptersOnConvert = true);
 		FakeDanmuConnection danmu = await ConnectAsync(loop, masked: true);
 
 		StreamRequest stream = await loop.NextStreamAsync();
@@ -71,7 +71,7 @@ public sealed class RoomDanmakuRecordingTest
 	{
 		RecordingMediaTools mediaTools = new();
 		await using RecordingLoopHarness loop = Create(mediaTools, cancellationToken);
-		loop.Config.DanmakuOffset = TimeSpan.FromSeconds(2);
+		await loop.UpdateConfigAsync(static config => config.DanmakuOffset = TimeSpan.FromSeconds(2));
 		FakeDanmuConnection danmu = await ConnectAsync(loop);
 
 		StreamRequest stream = await loop.NextStreamAsync();
@@ -156,8 +156,11 @@ public sealed class RoomDanmakuRecordingTest
 	{
 		await using RecordingLoopHarness loop = Create(new RecordingMediaTools(), cancellationToken);
 		loop.Settings = loop.Settings with { IsRecordingEnabled = false };
-		loop.Config.SplitOnTitleChange = true;
-		loop.Config.DanmakuOffset = TimeSpan.FromSeconds(3);
+		await loop.UpdateConfigAsync(static config =>
+		{
+			config.SplitOnTitleChange = true;
+			config.DanmakuOffset = TimeSpan.FromSeconds(3);
+		});
 		FakeDanmuConnection danmu = await ConnectAsync(loop, masked: true);
 		await loop.WaitUntilAsync(static snapshot => snapshot.Danmaku.IsRecording);
 
@@ -220,8 +223,11 @@ public sealed class RoomDanmakuRecordingTest
 	{
 		await using RecordingLoopHarness loop = Create(new RecordingMediaTools(), cancellationToken);
 		loop.Settings = loop.Settings with { IsRecordingEnabled = false };
-		loop.Config.SaveRawDanmaku = true;
-		loop.Config.SplitOnTitleChange = true;
+		await loop.UpdateConfigAsync(static config =>
+		{
+			config.SaveRawDanmaku = true;
+			config.SplitOnTitleChange = true;
+		});
 
 		loop.GoOffline();
 		FakeDanmuConnection danmu = await ConnectAsync(loop, masked: true);

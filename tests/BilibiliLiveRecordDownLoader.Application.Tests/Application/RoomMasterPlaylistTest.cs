@@ -104,7 +104,7 @@ public sealed class RoomMasterPlaylistTest
 	public async Task RestrictedRoomRecordsTheTargetFromTheMasterPlaylistAsync(CancellationToken cancellationToken)
 	{
 		await using RecordingLoopHarness loop = Loop(cancellationToken);
-		loop.Config.CodecPriority = [StreamCodec.Avc, StreamCodec.Hevc, StreamCodec.Av1];
+		await loop.UpdateConfigAsync(static config => config.CodecPriority = [StreamCodec.Avc, StreamCodec.Hevc, StreamCodec.Av1]);
 		loop.GoLive();
 
 		await loop.WaitUntilAsync(static snapshot => snapshot.RecordStatus is RecordStatus.Recording);
@@ -134,7 +134,7 @@ public sealed class RoomMasterPlaylistTest
 
 			""";
 		await using RecordingLoopHarness loop = Loop(cancellationToken, master: master);
-		loop.Config.CodecPriority = [StreamCodec.Avc, StreamCodec.Hevc, StreamCodec.Av1];
+		await loop.UpdateConfigAsync(static config => config.CodecPriority = [StreamCodec.Avc, StreamCodec.Hevc, StreamCodec.Av1]);
 		loop.GoLive();
 
 		await loop.WaitUntilAsync(static snapshot => snapshot.RecordStatus is RecordStatus.Recording);
@@ -297,7 +297,7 @@ public sealed class RoomMasterPlaylistTest
 	public async Task HigherQualityFromTheApiIsRecordedWhateverTheCodecPriorityAsync(StreamCodec[] codecPriority, CancellationToken cancellationToken)
 	{
 		await using RecordingLoopHarness loop = Loop(cancellationToken, Fmp4Codecs(Codec("avc", AvcPlaylist, 250, 10000, 250), Codec("hevc", HevcOriginalPlaylist, 10000, 10000, 250)), master: null);
-		loop.Config.CodecPriority = codecPriority;
+		await loop.UpdateConfigAsync(config => config.CodecPriority = codecPriority);
 		loop.GoLive();
 
 		await loop.WaitUntilAsync(static snapshot => snapshot.RecordStatus is RecordStatus.Recording);
@@ -351,7 +351,7 @@ public sealed class RoomMasterPlaylistTest
 	{
 		string streams = Fmp4Codecs(Codec("avc", AvcPlaylist, 250, 10000, 250), Codec("av1", Av1Playlist, 10000, 10000, 400));
 		await using RecordingLoopHarness loop = Loop(cancellationToken, streams, master: null);
-		loop.Config.CodecPriority = [StreamCodec.Avc, StreamCodec.Hevc, StreamCodec.Av1];
+		await loop.UpdateConfigAsync(static config => config.CodecPriority = [StreamCodec.Avc, StreamCodec.Hevc, StreamCodec.Av1]);
 		loop.GoLive();
 
 		await loop.WaitUntilAsync(static snapshot => snapshot.RecordStatus is RecordStatus.Recording);
@@ -377,7 +377,7 @@ public sealed class RoomMasterPlaylistTest
 			Av1Playlist => new HttpResponseMessage(HttpStatusCode.NotFound),
 			_ => null
 		});
-		loop.Config.CodecPriority = [StreamCodec.Av1, StreamCodec.Avc, StreamCodec.Hevc];
+		await loop.UpdateConfigAsync(static config => config.CodecPriority = [StreamCodec.Av1, StreamCodec.Avc, StreamCodec.Hevc]);
 		loop.Settings = loop.Settings with { Quality = new StreamQuality(quality) };
 		loop.GoLive();
 
@@ -444,7 +444,7 @@ public sealed class RoomMasterPlaylistTest
 		});
 		onAvc = () =>
 		{
-			loop.Config.Cookie = "SESSDATA=x";
+			loop.UpdateConfig(static config => config.Cookie = "SESSDATA=x");
 			loop.Streams = Fmp4Streams(10000);
 		};
 		loop.GoLive();
@@ -465,7 +465,7 @@ public sealed class RoomMasterPlaylistTest
 	public async Task ConfiguredCookieTurnsTheRestrictionIntoAPossiblyExpiredLoginAsync(CancellationToken cancellationToken)
 	{
 		await using RecordingLoopHarness loop = Loop(cancellationToken, master: null);
-		loop.Config.Cookie = "SESSDATA=x";
+		await loop.UpdateConfigAsync(static config => config.Cookie = "SESSDATA=x");
 		loop.GoLive();
 
 		await loop.WaitUntilAsync(static snapshot => snapshot.RecordStatus is RecordStatus.Recording);

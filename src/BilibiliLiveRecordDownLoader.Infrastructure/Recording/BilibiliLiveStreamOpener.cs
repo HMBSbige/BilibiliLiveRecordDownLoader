@@ -8,6 +8,8 @@ internal sealed class BilibiliLiveStreamOpener(IHttpClientFactory httpClientFact
 
 	internal TimeSpan DrainTimeout { get; init; } = RecordingWriteBuffer.DrainTimeout;
 
+	internal TimeProvider? DrainTimeProvider { get; init; }
+
 	public async Task<ILiveStreamConnection?> OpenAsync(StreamCandidate candidate, StreamHostSelection selection, TimeSpan connectTimeout, Action<Uri, StreamHostFailure> hostFailed, CancellationToken cancellationToken)
 	{
 		HttpClient httpClient = httpClientFactory.CreateClient(HttpClientNames.BilibiliStream);
@@ -22,6 +24,6 @@ internal sealed class BilibiliLiveStreamOpener(IHttpClientFactory httpClientFact
 			return null;
 		}
 
-		return new BilibiliLiveStreamConnection(session, candidate, CreateFile, DrainTimeout, timeProvider, logger);
+		return new BilibiliLiveStreamConnection(session, candidate, CreateFile, DrainTimeout, DrainTimeProvider ?? timeProvider, timeProvider, logger);
 	}
 }

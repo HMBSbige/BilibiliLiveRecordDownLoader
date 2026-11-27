@@ -308,7 +308,7 @@ public sealed class RoomRecordingNotificationTest
 	{
 		FakeDisk disk = new();
 		await using RecordingLoopHarness loop = new(cancellationToken, disk.CreateFile);
-		loop.Config.NotifyOnRecordingError = false;
+		await loop.UpdateConfigAsync(static config => config.NotifyOnRecordingError = false);
 		loop.GoLive();
 
 		StreamRequest next = await loop.NextStreamAsync();

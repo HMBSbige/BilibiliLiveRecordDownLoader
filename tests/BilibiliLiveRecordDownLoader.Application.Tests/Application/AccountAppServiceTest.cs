@@ -146,7 +146,8 @@ public sealed class AccountAppServiceTest
 	public async Task LoginChangedDuringRenewalIsLeftAloneAsync(bool isRejected, CancellationToken cancellationToken)
 	{
 		AppConfig config = ScannedLogin(Now.AddDays(100));
-		FakeBilibiliHandler handler = new(path =>
+		FakeConfigManager configManager = new(config);
+		FakeBilibiliHandler handler = new(async path =>
 		{
 			if (path is not CookieInfoPath)
 			{
@@ -154,12 +155,12 @@ public sealed class AccountAppServiceTest
 			}
 
 			// 续期期间重新扫码登录
-			config.RefreshToken = "rescanned";
+			await configManager.UpdateAsync(static current => current.RefreshToken = "rescanned", cancellationToken);
 			return isRejected ? Json("""{"code":-101,"message":"账号未登录"}""") : CookieInfo(refresh: true);
 		});
 		using HttpClient httpClient = new(handler);
 
-		CookieRenewal renewal = await Create(httpClient, new FakeConfigManager(config)).RenewCookieAsync(cancellationToken);
+		CookieRenewal renewal = await Create(httpClient, configManager).RenewCookieAsync(cancellationToken);
 
 		using (Assert.Multiple())
 		{

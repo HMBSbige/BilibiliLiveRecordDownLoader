@@ -7,6 +7,14 @@ internal sealed class DelayTrackingTimeProvider : FakeTimeProvider
 	private readonly Lock _lock = new();
 	private readonly List<PendingDelay> _pending = [];
 
+	public DelayTrackingTimeProvider()
+	{
+	}
+
+	public DelayTrackingTimeProvider(DateTimeOffset startDateTime) : base(startDateTime)
+	{
+	}
+
 	public async Task<PendingDelay> WaitForDelayAsync(TimeSpan delay, CancellationToken cancellationToken)
 	{
 		PendingDelay? found = null;

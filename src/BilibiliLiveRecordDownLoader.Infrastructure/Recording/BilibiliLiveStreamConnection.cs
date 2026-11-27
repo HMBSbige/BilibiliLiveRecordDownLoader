@@ -3,7 +3,7 @@ using MediaToolkit.Splitting;
 
 namespace BilibiliLiveRecordDownLoader.Infrastructure.Recording;
 
-internal sealed partial class BilibiliLiveStreamConnection(LiveStreamSession session, StreamCandidate candidate, Func<string, Stream> createFile, TimeSpan drainTimeout, TimeProvider timeProvider, ILogger logger) : ILiveStreamConnection
+internal sealed partial class BilibiliLiveStreamConnection(LiveStreamSession session, StreamCandidate candidate, Func<string, Stream> createFile, TimeSpan drainTimeout, TimeProvider drainTimeProvider, TimeProvider timeProvider, ILogger logger) : ILiveStreamConnection
 {
 	private static readonly TimeSpan SampleInterval = TimeSpan.FromSeconds(1);
 
@@ -31,7 +31,7 @@ internal sealed partial class BilibiliLiveStreamConnection(LiveStreamSession ses
 		{
 			try
 			{
-				return await RecordingWriteBuffer.CopyAsync(session, output, received, written, drainTimeout, ct);
+				return await RecordingWriteBuffer.CopyAsync(session, output, received, written, drainTimeout, drainTimeProvider, ct);
 			}
 			finally
 			{

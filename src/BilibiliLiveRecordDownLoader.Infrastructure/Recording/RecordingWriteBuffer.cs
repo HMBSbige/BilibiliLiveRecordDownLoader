@@ -15,7 +15,7 @@ internal static class RecordingWriteBuffer
 	private static readonly PipeOptions Options = new(pauseWriterThreshold: PauseThreshold, resumeWriterThreshold: PauseThreshold / 2, minimumSegmentSize: 64 << 10, useSynchronizationContext: false);
 
 	// 缓冲写满后会话停在写入上，这时被停下算作写盘失败
-	public static async Task<StreamEndReason> CopyAsync(LiveStreamSession session, RecordingOutput output, IProgress<long> received, IProgress<long> written, TimeSpan drainTimeout, CancellationToken cancellationToken)
+	public static async Task<StreamEndReason> CopyAsync(LiveStreamSession session, RecordingOutput output, IProgress<long> received, IProgress<long> written, TimeSpan drainTimeout, TimeProvider timeProvider, CancellationToken cancellationToken)
 	{
 		Pipe pipe = new(Options);
 		StallTrackingWriter writer = new(pipe.Writer);
@@ -44,7 +44,7 @@ internal static class RecordingWriteBuffer
 
 			try
 			{
-				await writing.WaitAsync(drainTimeout, CancellationToken.None);
+				await writing.WaitAsync(drainTimeout, timeProvider, CancellationToken.None);
 			}
 			catch (TimeoutException exception)
 			{

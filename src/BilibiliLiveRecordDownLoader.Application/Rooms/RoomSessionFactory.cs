@@ -3,7 +3,7 @@ namespace BilibiliLiveRecordDownLoader.Application.Rooms;
 internal sealed record RoomSessionServices
 (
 	ILiveRoomApi RoomApi,
-	Func<long, DanmakuReceiveOptions, CancellationToken, IAsyncEnumerable<DanmakuMessage>> ReceiveDanmu,
+	IDanmakuSource DanmakuSource,
 	LiveRecorder Recorder,
 	RecordingPostProcessor PostProcessor,
 	IDanmakuFileStore DanmakuFiles,
@@ -12,12 +12,13 @@ internal sealed record RoomSessionServices
 	INotificationService Notifications,
 	IAppConfigManager ConfigManager,
 	TimeProvider TimeProvider,
+	Random Random,
 	ILogger<RoomSession> Logger
 );
 
 internal sealed class RoomSessionFactory(ILiveRoomApi roomApi, IDanmakuSource danmakuSource, LiveRecorder recorder, RecordingPostProcessor postProcessor, IDanmakuFileStore danmakuFiles, IRecordingFileSystem fileSystem, LowDiskSpaceMonitor diskSpaceMonitor, INotificationService notifications, IAppConfigManager configManager, TimeProvider timeProvider, ILogger<RoomSession> logger)
 {
-	private readonly RoomSessionServices _services = new(roomApi, danmakuSource.ReceiveAsync, recorder, postProcessor, danmakuFiles, fileSystem, diskSpaceMonitor, notifications, configManager, timeProvider, logger);
+	private readonly RoomSessionServices _services = new(roomApi, danmakuSource, recorder, postProcessor, danmakuFiles, fileSystem, diskSpaceMonitor, notifications, configManager, timeProvider, Random.Shared, logger);
 
 	public RoomSession Create(RoomConfig settings, Action onChanged)
 	{

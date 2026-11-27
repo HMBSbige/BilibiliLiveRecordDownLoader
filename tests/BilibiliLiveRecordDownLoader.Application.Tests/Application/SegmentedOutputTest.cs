@@ -57,7 +57,9 @@ public sealed class SegmentedOutputTest
 		TaskCompletionSource closing = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		SplitRecording recording = new() { BlockClosingFile = (0, closing.Task), DrainTimeout = TimeSpan.FromMilliseconds(200) };
 
-		await Assert.ThrowsExactlyAsync<RecordingWriteException>(() => recording.RunAsync(new FakeSplitter(), ThreeUnits, static session => WriteUnitsAsync(session, 7), cancellationToken));
+		Task<StreamEndReason> run = recording.RunAsync(new FakeSplitter(), ThreeUnits, static session => WriteUnitsAsync(session, 7), cancellationToken);
+		await recording.Time.AdvanceThroughAsync(await recording.Time.WaitForDelayAsync(recording.DrainTimeout, cancellationToken), cancellationToken);
+		await Assert.ThrowsExactlyAsync<RecordingWriteException>(() => run);
 		closing.SetResult();
 		await recording.WaitForClosingAsync(cancellationToken);
 

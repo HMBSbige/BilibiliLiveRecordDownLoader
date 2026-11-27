@@ -319,7 +319,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		// 调用方可能在 UI 线程上，Task.Yield 会把循环投回它的同步上下文
 		await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
 		using IDisposable? scope = _logger.BeginRoomScope(RoomId);
-		ReconnectBackoff backoff = new(() => Settings.DanmuReconnectDelay, services.TimeProvider, Random.Shared);
+		ReconnectBackoff backoff = new(() => Settings.DanmuReconnectDelay, services.TimeProvider, services.Random);
 
 		while (!cancellationToken.IsCancellationRequested)
 		{
@@ -329,7 +329,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 			try
 			{
-				await foreach (DanmakuMessage message in services.ReceiveDanmu(RoomId, Danmaku.Options, cancellationToken))
+				await foreach (DanmakuMessage message in services.DanmakuSource.ReceiveAsync(RoomId, Danmaku.Options, cancellationToken))
 				{
 					// 认证后马上就有连接成功和未登录通知，算作收到会让认证后立刻断开的连接一直不退避
 					// 原始消息只是存档副本，存不存它都不应影响退避

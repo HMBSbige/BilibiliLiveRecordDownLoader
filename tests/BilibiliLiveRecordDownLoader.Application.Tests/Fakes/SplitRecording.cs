@@ -22,7 +22,7 @@ internal sealed class SplitRecording
 		Timeline = new RecordingTimeline("0", Time, RoomDefaults.StreamIdleTimeout);
 	}
 
-	public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+	public DelayTrackingTimeProvider Time { get; } = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
 	// 打开第几个文件（从 1 开始）时失败
 	public int? FailOpeningFile { get; init; }
@@ -35,6 +35,7 @@ internal sealed class SplitRecording
 	// 关闭第几个文件（从 0 开始）时一直等到给出的任务完成
 	public (int Index, Task Release)? BlockClosingFile { get; init; }
 
+	// 按 Time 计时，不推进时钟就不会超时
 	public TimeSpan DrainTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
 	// 写盘端关闭一段之后、建下一段之前调用
@@ -72,7 +73,7 @@ internal sealed class SplitRecording
 
 		try
 		{
-			return await RecordingWriteBuffer.CopyAsync(session, output, new Progress<long>(), new Progress<long>(), DrainTimeout, cancellationToken);
+			return await RecordingWriteBuffer.CopyAsync(session, output, new Progress<long>(), new Progress<long>(), DrainTimeout, Time, cancellationToken);
 		}
 		finally
 		{
