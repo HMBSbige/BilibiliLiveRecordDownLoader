@@ -126,7 +126,7 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 	public void GoLive()
 	{
 		_isLive = true;
-		Session.Apply(new LiveRoomInfo(RoomId, 0, 1, "streamer", Title, LiveStatus.Live));
+		Session.Apply(new LiveRoomInfo(RoomId, 0, 1, "streamer", Title, Bili.LiveStatus.Live));
 	}
 
 	public void GoOffline()

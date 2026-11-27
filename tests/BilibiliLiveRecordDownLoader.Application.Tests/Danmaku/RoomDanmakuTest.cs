@@ -8,6 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using System.Threading.Channels;
+using DanmuGuardLevel = BilibiliLive.Danmu.GuardLevel;
 
 // 先释放以等文件写完再读；await using 兜底中途失败的情况
 // ReSharper disable DisposeOnUsingVariable
@@ -887,7 +888,7 @@ public sealed class RoomDanmakuTest : IDisposable
 
 	private DanmuMessage.Comment Comment(string text)
 	{
-		return new DanmuMessage.Comment(new DanmuSender(0, "观众", GuardLevel.None, null), text, 1, 25, 0xFFFFFF, DateTimeOffset.UnixEpoch, "0", false) { ReceivedAt = ReceivedNow() };
+		return new DanmuMessage.Comment(new DanmuSender(0, "观众", DanmuGuardLevel.None, null), text, 1, 25, 0xFFFFFF, DateTimeOffset.UnixEpoch, "0", false) { ReceivedAt = ReceivedNow() };
 	}
 
 	private sealed class ManualReader : ChannelReader<DanmakuWork>

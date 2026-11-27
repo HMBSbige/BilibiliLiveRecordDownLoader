@@ -1,4 +1,3 @@
-using BilibiliLive.Models;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Accounts;
 using BilibiliLiveRecordDownLoader.ViewModels.Dialogs;
 using ReactiveUI.Primitives;
@@ -14,7 +13,7 @@ public sealed class QrCodeLoginViewModelTest
 	[Test]
 	public async Task FailureToCreateTheQrCodeStopsLoadingAndShowsTheReasonAsync()
 	{
-		ScriptedAccountAppService accounts = new(Task.FromException<QrCodeLoginTicket>(new TimeoutException("请求超时")), []);
+		ScriptedAccountAppService accounts = new(Task.FromException<QrCodeLoginTicketDto>(new TimeoutException("请求超时")), []);
 		using QrCodeLoginViewModel dialog = new(accounts, new FakeTimeProvider());
 
 		dialog.OnOpened();
@@ -69,12 +68,12 @@ public sealed class QrCodeLoginViewModelTest
 		}
 	}
 
-	private sealed class ScriptedAccountAppService(Task<QrCodeLoginTicket> ticket, IReadOnlyList<Func<QrCodeLoginState>> polls) : IAccountAppService
+	private sealed class ScriptedAccountAppService(Task<QrCodeLoginTicketDto> ticket, IReadOnlyList<Func<QrCodeLoginState>> polls) : IAccountAppService
 	{
 		private readonly Channel<int> _polled = Channel.CreateUnbounded<int>();
 		private int _next;
 
-		public ScriptedAccountAppService(IReadOnlyList<Func<QrCodeLoginState>> polls) : this(Task.FromResult(new QrCodeLoginTicket("https://example.com/qr", "key")), polls)
+		public ScriptedAccountAppService(IReadOnlyList<Func<QrCodeLoginState>> polls) : this(Task.FromResult(new QrCodeLoginTicketDto("https://example.com/qr", "key")), polls)
 		{
 		}
 
@@ -107,7 +106,7 @@ public sealed class QrCodeLoginViewModelTest
 			throw new NotSupportedException();
 		}
 
-		public Task<QrCodeLoginTicket> CreateQrCodeLoginAsync(CancellationToken cancellationToken = default)
+		public Task<QrCodeLoginTicketDto> CreateQrCodeLoginAsync(CancellationToken cancellationToken = default)
 		{
 			return ticket;
 		}

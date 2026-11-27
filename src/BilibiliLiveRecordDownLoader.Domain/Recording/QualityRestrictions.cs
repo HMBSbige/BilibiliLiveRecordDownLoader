@@ -1,9 +1,9 @@
-namespace BilibiliLiveRecordDownLoader.Application.Recording;
+namespace BilibiliLiveRecordDownLoader.Domain.Recording;
 
-internal static class QualityRestrictions
+public static class QualityRestrictions
 {
 	// 各编码列出的画质可能不同，要合起来；和候选流排序的口径一样，以不超过所选画质的最高一档为准，都超过时取最低的一档；选哔哩哔哩默认时给什么都不算受限
-	public static StreamQuality? Target(IEnumerable<LiveStreamCandidate.Listed> response, StreamQuality quality)
+	public static StreamQuality? Target(IEnumerable<StreamCandidate.Listed> response, StreamQuality quality)
 	{
 		if (quality == StreamQuality.Default)
 		{
@@ -14,9 +14,9 @@ internal static class QualityRestrictions
 		return offered is [] ? null : new StreamQuality(offered.MinBy(qn => CandidateOrder.RankQuality(quality, qn)));
 	}
 
-	public static QualityRestriction? Evaluate(LiveStreamCandidate recorded, IEnumerable<LiveStreamCandidate> response, RecordingProfile profile, bool hasCookie)
+	public static QualityRestriction? Evaluate(StreamCandidate recorded, IEnumerable<StreamCandidate> response, RecordingProfile profile, bool hasCookie)
 	{
-		LiveStreamCandidate.Listed[] candidates = [.. response.OfType<LiveStreamCandidate.Listed>()];
+		StreamCandidate.Listed[] candidates = [.. response.OfType<StreamCandidate.Listed>()];
 
 		if (Target(candidates, profile.Quality) is not { } highest || recorded.Qn >= highest.Qn)
 		{

@@ -1,4 +1,4 @@
-using BilibiliLive.Enums;
+using BilibiliLiveRecordDownLoader.Domain.Shared.Recording;
 
 namespace BilibiliLiveRecordDownLoader.Infrastructure.Configuration;
 

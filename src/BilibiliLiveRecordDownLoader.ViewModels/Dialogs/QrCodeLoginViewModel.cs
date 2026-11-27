@@ -60,7 +60,7 @@ public sealed partial class QrCodeLoginViewModel : DialogViewModel<bool>
 		ErrorMessage = null;
 		State = QrCodeLoginState.WaitingForScan;
 		IsLoadingQrCode = true;
-		QrCodeLoginTicket ticket;
+		QrCodeLoginTicketDto ticket;
 
 		try
 		{

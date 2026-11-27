@@ -1,13 +1,10 @@
-using BilibiliLive.Models;
-using BilibiliLiveRecordDownLoader.Application.Recording;
-
-namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
+namespace BilibiliLiveRecordDownLoader.Application.Tests.Domain;
 
 public sealed class QualityRestrictionsTest
 {
-	private static LiveStreamCandidate.Listed Listed(StreamCodec codec, long qn, params long[] accept)
+	private static StreamCandidate.Listed Listed(StreamCodec codec, long qn, params long[] accept)
 	{
-		return new LiveStreamCandidate.Listed(StreamProtocol.HttpHls, StreamFormat.Fmp4, codec, qn, accept, [new Uri($"https://cdn.test/live-bvc/1/live_a_b_c_{codec}/index.m3u8")]);
+		return new StreamCandidate.Listed(StreamProtocol.HttpHls, StreamFormat.Fmp4, codec, qn, accept, [new Uri($"https://cdn.test/live-bvc/1/live_a_b_c_{codec}/index.m3u8")]);
 	}
 
 	private static RecordingProfile Profile(long quality)
@@ -18,7 +15,7 @@ public sealed class QualityRestrictionsTest
 	[Test]
 	public async Task TranscodedStreamWithCookieMayHaveAnExpiredLoginAsync()
 	{
-		LiveStreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250, 10000, 250);
+		StreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250, 10000, 250);
 
 		await Assert.That(QualityRestrictions.Evaluate(avc, [avc], Profile(10000), true)).IsEqualTo(new QualityRestriction.LoginMayHaveExpired(StreamQuality.Original));
 	}
@@ -26,10 +23,10 @@ public sealed class QualityRestrictionsTest
 	[Test]
 	public async Task AnotherCodecAtAHigherQualityComesBeforeTheLoginAsync()
 	{
-		LiveStreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250, 10000, 250);
-		LiveStreamCandidate.Listed hevc = Listed(StreamCodec.Hevc, 250, 10000, 250);
-		LiveStreamCandidate.Listed av1Transcoded = Listed(StreamCodec.Av1, 400, 10000, 400);
-		LiveStreamCandidate.Listed av1 = Listed(StreamCodec.Av1, 10000, 10000, 400);
+		StreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250, 10000, 250);
+		StreamCandidate.Listed hevc = Listed(StreamCodec.Hevc, 250, 10000, 250);
+		StreamCandidate.Listed av1Transcoded = Listed(StreamCodec.Av1, 400, 10000, 400);
+		StreamCandidate.Listed av1 = Listed(StreamCodec.Av1, 10000, 10000, 400);
 
 		await Assert.That(QualityRestrictions.Evaluate(avc, [av1, av1Transcoded, avc, hevc], Profile(10000), false)).IsEqualTo(new QualityRestriction.OtherCodecUnavailable(StreamQuality.Original, StreamCodec.Av1, StreamQuality.Original));
 	}
@@ -37,8 +34,8 @@ public sealed class QualityRestrictionsTest
 	[Test]
 	public async Task SameCodecInAnotherFormatIsNotAnotherCodecAsync()
 	{
-		LiveStreamCandidate.Listed hls = Listed(StreamCodec.Avc, 250, 10000, 250);
-		LiveStreamCandidate.Listed flv = new(StreamProtocol.HttpStream, StreamFormat.Flv, StreamCodec.Avc, 10000, [10000, 250], [new Uri("https://cdn.test/live-bvc/1/live_a_b_c.flv")]);
+		StreamCandidate.Listed hls = Listed(StreamCodec.Avc, 250, 10000, 250);
+		StreamCandidate.Listed flv = new(StreamProtocol.HttpStream, StreamFormat.Flv, StreamCodec.Avc, 10000, [10000, 250], [new Uri("https://cdn.test/live-bvc/1/live_a_b_c.flv")]);
 
 		await Assert.That(QualityRestrictions.Evaluate(hls, [hls, flv], Profile(10000), false)).IsEqualTo(new QualityRestriction.NotLoggedIn(StreamQuality.Original));
 	}
@@ -46,8 +43,8 @@ public sealed class QualityRestrictionsTest
 	[Test]
 	public async Task OtherCodecOffersItsOwnQualityBelowTheTargetAsync()
 	{
-		LiveStreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250, 10000, 250);
-		LiveStreamCandidate.Listed av1 = Listed(StreamCodec.Av1, 400, 10000, 400);
+		StreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250, 10000, 250);
+		StreamCandidate.Listed av1 = Listed(StreamCodec.Av1, 400, 10000, 400);
 
 		await Assert.That(QualityRestrictions.Evaluate(avc, [av1, avc], Profile(10000), false)).IsEqualTo(new QualityRestriction.OtherCodecUnavailable(StreamQuality.Original, StreamCodec.Av1, StreamQuality.BluRay));
 	}
@@ -56,8 +53,8 @@ public sealed class QualityRestrictionsTest
 	[Test]
 	public async Task OtherCodecAboveTheTargetIsNotReportedAsync()
 	{
-		LiveStreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250, 10000, 400, 250);
-		LiveStreamCandidate.Listed av1 = Listed(StreamCodec.Av1, 10000, 10000, 400);
+		StreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250, 10000, 400, 250);
+		StreamCandidate.Listed av1 = Listed(StreamCodec.Av1, 10000, 10000, 400);
 
 		await Assert.That(QualityRestrictions.Evaluate(avc, [avc, av1], Profile(400), false)).IsEqualTo(new QualityRestriction.NotLoggedIn(StreamQuality.BluRay));
 	}
@@ -65,8 +62,8 @@ public sealed class QualityRestrictionsTest
 	[Test]
 	public async Task HighestQualityComesFromTheAcceptListsOfEveryCodecAsync()
 	{
-		LiveStreamCandidate.Listed hevc = Listed(StreamCodec.Hevc, 250, 250);
-		LiveStreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250, 10000, 250);
+		StreamCandidate.Listed hevc = Listed(StreamCodec.Hevc, 250, 250);
+		StreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250, 10000, 250);
 
 		using (Assert.Multiple())
 		{
@@ -78,7 +75,7 @@ public sealed class QualityRestrictionsTest
 	[Test]
 	public async Task ResponseWithoutAcceptListsIsNotJudgedAsync()
 	{
-		LiveStreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250);
+		StreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250);
 
 		await Assert.That(QualityRestrictions.Evaluate(avc, [avc], Profile(10000), false)).IsNull();
 	}
@@ -87,7 +84,7 @@ public sealed class QualityRestrictionsTest
 	[Test]
 	public async Task DefaultQualityIsNeverRestrictedAsync()
 	{
-		LiveStreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250, 10000, 250);
+		StreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250, 10000, 250);
 
 		await Assert.That(QualityRestrictions.Evaluate(avc, [avc], Profile(0), false)).IsNull();
 	}

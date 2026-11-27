@@ -1,4 +1,3 @@
-using BilibiliLive.Danmu;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 using System.Collections.Concurrent;
 
@@ -84,6 +83,6 @@ internal sealed class FakeDanmakuFeed(long roomId) : IDanmakuFeed
 
 	public static DanmakuEntryDto.Comment Comment(string text, string name = "观众")
 	{
-		return new DanmakuEntryDto.Comment(new DanmuSender(1, name, GuardLevel.None, null), text, false);
+		return new DanmakuEntryDto.Comment(new DanmakuSenderDto(1, name, GuardLevel.None, null), text, false);
 	}
 }

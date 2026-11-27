@@ -10,7 +10,7 @@ internal static class DanmakuConverter
 			DanmuMessage.SuperChat superChat => profile.RecordSuperChats ? new DanmakuRecord.SuperChat(time, superChat.Sender.UserId, superChat.Sender.Name, superChat.Price, superChat.Duration, superChat.Message) { Id = superChat.Id } : null,
 			DanmuMessage.SuperChatDeleted deleted => profile.RecordSuperChats ? new DanmakuRecord.SuperChatDeletion(time, deleted.Ids) : null,
 			DanmuMessage.Gift gift => (profile.GiftMode, gift.PaidPrice) is (DanmakuGiftMode.All, _) or (DanmakuGiftMode.Paid, > 0) ? new DanmakuRecord.Gift(time, gift.Sender.UserId, gift.Sender.Name, gift.GiftName, gift.Count, gift.PaidPrice) : null,
-			DanmuMessage.GuardBought guard => profile.RecordGuards ? new DanmakuRecord.Guard(time, guard.Sender.UserId, guard.Sender.Name, guard.Level, guard.Count, guard.Price) { IsRenewal = guard.IsRenewal } : null,
+			DanmuMessage.GuardBought guard => profile.RecordGuards ? new DanmakuRecord.Guard(time, guard.Sender.UserId, guard.Sender.Name, guard.Level.ToDomain(), guard.Count, guard.Price) { IsRenewal = guard.IsRenewal } : null,
 			DanmuMessage.LiveStarted or DanmuMessage.LiveStopped or DanmuMessage.RoomChanged or DanmuMessage.Connected or DanmuMessage.LoginNotice or DanmuMessage.Raw => null
 		};
 	}
@@ -19,11 +19,11 @@ internal static class DanmakuConverter
 	{
 		return message switch
 		{
-			DanmuMessage.Comment comment => new DanmakuEntryDto.Comment(comment.Sender, comment.Text, comment.IsStorm),
-			DanmuMessage.SuperChat superChat => new DanmakuEntryDto.SuperChat(superChat.Id, superChat.Sender, superChat.Message, superChat.Price),
+			DanmuMessage.Comment comment => new DanmakuEntryDto.Comment(ToDto(comment.Sender), comment.Text, comment.IsStorm),
+			DanmuMessage.SuperChat superChat => new DanmakuEntryDto.SuperChat(superChat.Id, ToDto(superChat.Sender), superChat.Message, superChat.Price),
 			DanmuMessage.SuperChatDeleted deleted => new DanmakuEntryDto.SuperChatDeletion(deleted.Ids),
-			DanmuMessage.Gift gift => new DanmakuEntryDto.Gift(gift.Sender, gift.GiftName, gift.Count, gift.PaidPrice),
-			DanmuMessage.GuardBought guard => new DanmakuEntryDto.Guard(guard.Sender, guard.Level, guard.Count, guard.Price, guard.IsRenewal),
+			DanmuMessage.Gift gift => new DanmakuEntryDto.Gift(ToDto(gift.Sender), gift.GiftName, gift.Count, gift.PaidPrice),
+			DanmuMessage.GuardBought guard => new DanmakuEntryDto.Guard(ToDto(guard.Sender), guard.Level.ToDomain(), guard.Count, guard.Price, guard.IsRenewal),
 			DanmuMessage.LiveStarted or DanmuMessage.LiveStopped or DanmuMessage.RoomChanged or DanmuMessage.Connected or DanmuMessage.LoginNotice or DanmuMessage.Raw => null
 		};
 	}
@@ -50,8 +50,13 @@ internal static class DanmakuConverter
 		return new DanmakuHighlightDto(highlight.Start, highlight.Peak, highlight.End, highlight.Phrase);
 	}
 
-	private static DanmuSender Sender(long uid, string name)
+	private static DanmakuSenderDto Sender(long uid, string name)
 	{
-		return new DanmuSender(uid, name, GuardLevel.None, null);
+		return new DanmakuSenderDto(uid, name, GuardLevel.None, null);
+	}
+
+	private static DanmakuSenderDto ToDto(DanmuSender sender)
+	{
+		return new DanmakuSenderDto(sender.UserId, sender.Name, sender.GuardLevel.ToDomain(), sender.Medal is { } medal ? new DanmakuMedalDto(medal.Level, medal.Name, medal.Color, medal.IsLit) : null);
 	}
 }

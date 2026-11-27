@@ -1,6 +1,7 @@
 using BilibiliLive.Danmu;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Danmaku;
+using DanmuGuardLevel = BilibiliLive.Danmu.GuardLevel;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Danmaku;
 
@@ -10,7 +11,7 @@ public sealed class DanmakuLiveFeedTest
 
 	private DanmuMessage.Comment Comment(int index)
 	{
-		return new DanmuMessage.Comment(new DanmuSender(index, "观众", GuardLevel.None, null), "文本", 1, 25, 0xFFFFFF, DateTimeOffset.UnixEpoch, "0", false) { ReceivedAt = new DanmuReceiveTime(_time.GetTimestamp(), _time.GetUtcNow()) };
+		return new DanmuMessage.Comment(new DanmuSender(index, "观众", DanmuGuardLevel.None, null), "文本", 1, 25, 0xFFFFFF, DateTimeOffset.UnixEpoch, "0", false) { ReceivedAt = new DanmuReceiveTime(_time.GetTimestamp(), _time.GetUtcNow()) };
 	}
 
 	[Test]

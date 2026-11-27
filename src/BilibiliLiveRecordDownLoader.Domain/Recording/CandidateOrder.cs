@@ -1,15 +1,15 @@
-namespace BilibiliLiveRecordDownLoader.Application.Recording;
+namespace BilibiliLiveRecordDownLoader.Domain.Recording;
 
 // 画质相同时先用哔哩哔哩没有转码的源流，哪怕它的编码、格式优先级靠后：转码会再损失一次画质
-internal static class CandidateOrder
+public static class CandidateOrder
 {
-	public static IReadOnlyList<T> Sort<T>(IReadOnlyList<T> candidates, RecordingProfile profile) where T : LiveStreamCandidate
+	public static IReadOnlyList<T> Sort<T>(IReadOnlyList<T> candidates, RecordingProfile profile) where T : StreamCandidate
 	{
 		return [.. candidates.OrderBy(candidate => (RankQuality(profile.Quality, candidate.Qn), !IsSource(candidate, candidates), Rank(profile.CodecPriority, candidate.Codec), Rank(profile.FormatPriority, candidate.Format)))];
 	}
 
 	// 后缀种类不固定，所以只在同一批里找它的转码；找不到就不算源流
-	public static bool IsSource(LiveStreamCandidate candidate, IReadOnlyList<LiveStreamCandidate> batch)
+	public static bool IsSource(StreamCandidate candidate, IReadOnlyList<StreamCandidate> batch)
 	{
 		for (int index = 0; index < batch.Count; ++index)
 		{

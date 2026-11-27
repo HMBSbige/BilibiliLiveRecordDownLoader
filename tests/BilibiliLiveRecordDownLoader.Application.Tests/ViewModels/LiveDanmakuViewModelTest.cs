@@ -1,4 +1,3 @@
-using BilibiliLive.Danmu;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
@@ -82,7 +81,7 @@ public sealed class LiveDanmakuViewModelTest
 		using LiveDanmakuViewModel viewModel = new(feed, filter, false);
 
 		viewModel.IsFollowing = false;
-		feed.Add(FakeDanmakuFeed.Comment("b"), new DanmakuEntryDto.Gift(new DanmuSender(2, "老板", GuardLevel.None, null), "小花花", 1, 100));
+		feed.Add(FakeDanmakuFeed.Comment("b"), new DanmakuEntryDto.Gift(new DanmakuSenderDto(2, "老板", GuardLevel.None, null), "小花花", 1, 100));
 		viewModel.Refresh();
 		int whileReading = viewModel.NewEntryCount;
 		viewModel.Filter.ShowGifts = false;
@@ -131,7 +130,7 @@ public sealed class LiveDanmakuViewModelTest
 	public async Task CategoryFiltersApplyToShownAndNewEntriesAsync()
 	{
 		FakeDanmakuFeed feed = new(1);
-		DanmuSender sender = new(2, "老板", GuardLevel.None, null);
+		DanmakuSenderDto sender = new(2, "老板", GuardLevel.None, null);
 		feed.Add(FakeDanmakuFeed.Comment("a"), new DanmakuEntryDto.SuperChat(1, sender, "sc", 30_000));
 		using DanmakuFilterViewModel filter = new();
 		using LiveDanmakuViewModel viewModel = new(feed, filter, false);
@@ -247,7 +246,7 @@ public sealed class LiveDanmakuViewModelTest
 	public async Task SuperChatDeletionMarksTheShownSuperChatAsync()
 	{
 		FakeDanmakuFeed feed = new(1);
-		DanmuSender sender = new(2, "老板", GuardLevel.None, null);
+		DanmakuSenderDto sender = new(2, "老板", GuardLevel.None, null);
 		feed.Add(new DanmakuEntryDto.SuperChat(7, sender, "被删", 30_000), new DanmakuEntryDto.SuperChat(8, sender, "留着", 30_000));
 		using DanmakuFilterViewModel filter = new();
 		using LiveDanmakuViewModel viewModel = new(feed, filter, false);
@@ -269,7 +268,7 @@ public sealed class LiveDanmakuViewModelTest
 	public async Task SuperChatDeletionMarksTheSuperChatShownWhileNotFollowingAsync()
 	{
 		FakeDanmakuFeed feed = new(1);
-		feed.Add(new DanmakuEntryDto.SuperChat(7, new DanmuSender(2, "老板", GuardLevel.None, null), "被删", 30_000));
+		feed.Add(new DanmakuEntryDto.SuperChat(7, new DanmakuSenderDto(2, "老板", GuardLevel.None, null), "被删", 30_000));
 		using DanmakuFilterViewModel filter = new();
 		using LiveDanmakuViewModel viewModel = new(feed, filter, false);
 

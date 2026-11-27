@@ -1,7 +1,7 @@
-namespace BilibiliLiveRecordDownLoader.Application.Rooms;
+namespace BilibiliLiveRecordDownLoader.Domain.Rooms;
 
 // 初始间隔每次都重新读取，改设置不必断开连接
-internal sealed class ReconnectBackoff(Func<TimeSpan> initialDelay, TimeProvider timeProvider, Random random)
+public sealed class ReconnectBackoff(Func<TimeSpan> initialDelay, TimeProvider timeProvider, Random random)
 {
 	public const double MinJitter = 0.8;
 

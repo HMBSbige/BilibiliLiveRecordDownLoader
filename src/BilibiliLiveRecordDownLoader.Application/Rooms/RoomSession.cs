@@ -205,7 +205,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		}
 
 		SetTitle(info.Title, danmuVersion);
-		SetLiveStatus(info.LiveStatus, danmuVersion);
+		SetLiveStatus(info.LiveStatus.ToDomain(), danmuVersion);
 		onChanged();
 	}
 

@@ -35,7 +35,7 @@ internal sealed partial class AccountAppService(BilibiliApiClient apiClient, IAp
 		}
 
 		AppConfig config = await configManager.GetAsync(cancellationToken);
-		return new AccountStatus(user, GetExpiry(config), config.RefreshToken is not null);
+		return new AccountStatus(new CurrentUserDto(user.UserId, user.UserName), GetExpiry(config), config.RefreshToken is not null);
 	}
 
 	public async Task<CookieRenewal> RenewCookieAsync(CancellationToken cancellationToken = default)
@@ -52,9 +52,10 @@ internal sealed partial class AccountAppService(BilibiliApiClient apiClient, IAp
 		}
 	}
 
-	public Task<QrCodeLoginTicket> CreateQrCodeLoginAsync(CancellationToken cancellationToken = default)
+	public async Task<QrCodeLoginTicketDto> CreateQrCodeLoginAsync(CancellationToken cancellationToken = default)
 	{
-		return RequestTimeout.ReportAsync(apiClient.CreateQrCodeLoginAsync(cancellationToken));
+		QrCodeLoginTicket ticket = await RequestTimeout.ReportAsync(apiClient.CreateQrCodeLoginAsync(cancellationToken));
+		return new QrCodeLoginTicketDto(ticket.Url, ticket.Key);
 	}
 
 	public async Task<QrCodeLoginState> PollQrCodeLoginAsync(string key, CancellationToken cancellationToken = default)

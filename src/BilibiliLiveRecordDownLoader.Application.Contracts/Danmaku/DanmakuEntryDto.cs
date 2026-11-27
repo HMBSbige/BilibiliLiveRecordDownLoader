@@ -3,10 +3,10 @@ namespace BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 // 价格都是千分之一元
 public closed record DanmakuEntryDto
 {
-	public sealed record Comment(DanmuSender Sender, string Text, bool IsStorm) : DanmakuEntryDto;
+	public sealed record Comment(DanmakuSenderDto Sender, string Text, bool IsStorm) : DanmakuEntryDto;
 
 	// 缺少 Id 时为 0
-	public sealed record SuperChat(long Id, DanmuSender Sender, string Text, long Price) : DanmakuEntryDto;
+	public sealed record SuperChat(long Id, DanmakuSenderDto Sender, string Text, long Price) : DanmakuEntryDto;
 
 	public sealed record SuperChatDeletion(IReadOnlyList<long> Ids) : DanmakuEntryDto
 	{
@@ -22,10 +22,10 @@ public closed record DanmakuEntryDto
 	}
 
 	// Price 是这一条的总价，银瓜子礼物为 0
-	public sealed record Gift(DanmuSender Sender, string Name, int Count, long Price) : DanmakuEntryDto;
+	public sealed record Gift(DanmakuSenderDto Sender, string Name, int Count, long Price) : DanmakuEntryDto;
 
 	// Price 是这一条实付的总价
-	public sealed record Guard(DanmuSender Sender, GuardLevel Level, int Months, long Price, bool IsRenewal) : DanmakuEntryDto;
+	public sealed record Guard(DanmakuSenderDto Sender, GuardLevel Level, int Months, long Price, bool IsRenewal) : DanmakuEntryDto;
 
 	public sealed record TitleChange(string Title) : DanmakuEntryDto;
 

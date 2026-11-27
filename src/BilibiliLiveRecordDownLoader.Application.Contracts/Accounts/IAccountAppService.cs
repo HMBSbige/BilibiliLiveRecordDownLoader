@@ -13,7 +13,7 @@ public interface IAccountAppService
 	// 只续期扫码登录的会话；失败只记日志，不抛出
 	Task<CookieRenewal> RenewCookieAsync(CancellationToken cancellationToken = default);
 
-	Task<QrCodeLoginTicket> CreateQrCodeLoginAsync(CancellationToken cancellationToken = default);
+	Task<QrCodeLoginTicketDto> CreateQrCodeLoginAsync(CancellationToken cancellationToken = default);
 
 	Task<QrCodeLoginState> PollQrCodeLoginAsync(string key, CancellationToken cancellationToken = default);
 

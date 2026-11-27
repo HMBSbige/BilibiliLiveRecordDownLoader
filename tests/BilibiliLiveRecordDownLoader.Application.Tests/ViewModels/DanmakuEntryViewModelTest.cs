@@ -1,4 +1,3 @@
-using BilibiliLive.Danmu;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.ViewModels.Danmaku;
@@ -8,7 +7,7 @@ namespace BilibiliLiveRecordDownLoader.Application.Tests.ViewModels;
 
 public sealed class DanmakuEntryViewModelTest
 {
-	private static readonly DanmuSender Viewer = new(1, "观众", GuardLevel.None, null);
+	private static readonly DanmakuSenderDto Viewer = new(1, "观众", GuardLevel.None, null);
 
 	private static DanmakuEntryViewModel File(DanmakuEntryDto entry, double seconds = 0)
 	{
@@ -62,10 +61,10 @@ public sealed class DanmakuEntryViewModelTest
 	[Test]
 	public async Task GuardBadgeTakesPrecedenceOverTheMedalAsync()
 	{
-		DanmuMedal medal = new(21, "粉丝团", 0x1A2B3C, true);
-		DanmakuEntryViewModel guard = File(new DanmakuEntryDto.Comment(new DanmuSender(1, "舰长观众", GuardLevel.Captain, medal), "hi", false));
-		DanmakuEntryViewModel fan = File(new DanmakuEntryDto.Comment(new DanmuSender(1, "粉丝", GuardLevel.None, medal), "hi", false));
-		DanmakuEntryViewModel unlit = File(new DanmakuEntryDto.Comment(new DanmuSender(1, "粉丝", GuardLevel.None, medal with { IsLit = false }), "hi", false));
+		DanmakuMedalDto medal = new(21, "粉丝团", 0x1A2B3C, true);
+		DanmakuEntryViewModel guard = File(new DanmakuEntryDto.Comment(new DanmakuSenderDto(1, "舰长观众", GuardLevel.Captain, medal), "hi", false));
+		DanmakuEntryViewModel fan = File(new DanmakuEntryDto.Comment(new DanmakuSenderDto(1, "粉丝", GuardLevel.None, medal), "hi", false));
+		DanmakuEntryViewModel unlit = File(new DanmakuEntryDto.Comment(new DanmakuSenderDto(1, "粉丝", GuardLevel.None, medal with { IsLit = false }), "hi", false));
 
 		using (Assert.Multiple())
 		{
@@ -78,8 +77,8 @@ public sealed class DanmakuEntryViewModelTest
 	[Test]
 	public async Task AccessibleTextReadsTheWholeRowAsync()
 	{
-		DanmuMedal medal = new(21, "粉丝团", 0x1A2B3C, true);
-		DanmakuEntryViewModel comment = File(new DanmakuEntryDto.Comment(new DanmuSender(1, "粉丝", GuardLevel.None, medal), "你好", false), 65);
+		DanmakuMedalDto medal = new(21, "粉丝团", 0x1A2B3C, true);
+		DanmakuEntryViewModel comment = File(new DanmakuEntryDto.Comment(new DanmakuSenderDto(1, "粉丝", GuardLevel.None, medal), "你好", false), 65);
 		DanmakuEntryViewModel superChat = File(new DanmakuEntryDto.SuperChat(7, Viewer, "加油", 30_000));
 		DanmakuEntryViewModel title = File(new DanmakuEntryDto.TitleChange("新标题"));
 		bool notified = false;
@@ -99,7 +98,7 @@ public sealed class DanmakuEntryViewModelTest
 	[Test]
 	public async Task SearchIgnoresCaseInNamesAndTextAsync()
 	{
-		DanmakuEntryViewModel entry = File(new DanmakuEntryDto.Comment(new DanmuSender(1, "Viewer", GuardLevel.None, null), "Hello 世界", false));
+		DanmakuEntryViewModel entry = File(new DanmakuEntryDto.Comment(new DanmakuSenderDto(1, "Viewer", GuardLevel.None, null), "Hello 世界", false));
 
 		using (Assert.Multiple())
 		{

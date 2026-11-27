@@ -1,4 +1,3 @@
-using BilibiliLive.Models;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Accounts;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
@@ -289,7 +288,7 @@ public sealed class AccountViewModelTest
 		{
 			Interlocked.Increment(ref _checks);
 			bool isLoggedIn = await IsLoggedIn(Cookie, cancellationToken);
-			return isLoggedIn ? new AccountStatus(new CurrentUser(1, "tester"), ExpiresAt, IsRenewable) : null;
+			return isLoggedIn ? new AccountStatus(new CurrentUserDto(1, "tester"), ExpiresAt, IsRenewable) : null;
 		}
 
 		public Task<CookieRenewal> RenewCookieAsync(CancellationToken cancellationToken = default)
@@ -298,9 +297,9 @@ public sealed class AccountViewModelTest
 			return Task.FromResult(Renew());
 		}
 
-		public Task<QrCodeLoginTicket> CreateQrCodeLoginAsync(CancellationToken cancellationToken = default)
+		public Task<QrCodeLoginTicketDto> CreateQrCodeLoginAsync(CancellationToken cancellationToken = default)
 		{
-			return Task.FromResult(new QrCodeLoginTicket("https://example.com/qr", "key"));
+			return Task.FromResult(new QrCodeLoginTicketDto("https://example.com/qr", "key"));
 		}
 
 		public Task<QrCodeLoginState> PollQrCodeLoginAsync(string key, CancellationToken cancellationToken = default)

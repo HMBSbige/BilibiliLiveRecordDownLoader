@@ -1,4 +1,3 @@
-global using BilibiliLive.Enums;
 global using BilibiliLiveRecordDownLoader.Domain.Configuration;
 global using BilibiliLiveRecordDownLoader.Domain.Recording;
 global using BilibiliLiveRecordDownLoader.Domain.Shared;

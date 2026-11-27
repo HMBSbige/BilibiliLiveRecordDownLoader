@@ -36,14 +36,13 @@ flowchart TD
 
     Application --> ApplicationContracts["Application.Contracts"]
     Application --> Domain["Domain"]
+    Application --> BilibiliLive["BilibiliLive"]
     Application --> MediaToolkit["MediaToolkit"]
     Infrastructure --> Domain
     ViewModels --> ApplicationContracts
 
     ApplicationContracts --> DomainShared["Domain.Shared"]
-    ApplicationContracts --> BilibiliLive["BilibiliLive"]
     Domain --> DomainShared
-    Domain --> BilibiliLive
 ```
 
 - `BilibiliLive`：直播间 API、扫码登录、弹幕和直播流读取

@@ -1,7 +1,7 @@
 namespace BilibiliLiveRecordDownLoader.Application.Recording;
 
 // QualityNames 是接口和主播放列表给这个直播间各画质起的名称
-internal sealed record CandidateBatch(IReadOnlyList<LiveStreamCandidate> Candidates, IReadOnlyDictionary<long, string> QualityNames, CandidateRequest Request);
+internal sealed record CandidateBatch(IReadOnlyList<StreamCandidate> Candidates, IReadOnlyDictionary<long, string> QualityNames, CandidateRequest Request);
 
 // 影响这批候选流的设置都要放进来，变了才会重新请求
 internal sealed record CandidateRequest(bool HasCookie, StreamQuality Quality, IReadOnlyList<StreamCodec> CodecPriority, IReadOnlyList<StreamFormat> FormatPriority)

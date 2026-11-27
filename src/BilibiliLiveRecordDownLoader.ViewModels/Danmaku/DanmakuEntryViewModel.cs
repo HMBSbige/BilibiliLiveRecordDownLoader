@@ -115,7 +115,7 @@ public sealed partial class DanmakuEntryViewModel : ReactiveObject
 
 	public int SuperChatTextColor => _tier.TextColor;
 
-	private DanmuSender? Sender => _entry switch
+	private DanmakuSenderDto? Sender => _entry switch
 	{
 		DanmakuEntryDto.Comment comment => comment.Sender,
 		DanmakuEntryDto.SuperChat superChat => superChat.Sender,

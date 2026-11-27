@@ -1,4 +1,3 @@
-using BilibiliLive.Danmu;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Media;
 using BilibiliLiveRecordDownLoader.Application.Danmaku;
@@ -63,7 +62,7 @@ public sealed class DanmakuAppServiceTest
 			await Assert.That(file.Source).IsEqualTo(new DanmakuFileSourceDto.Native("测试主播", "测试标题", TimeSpan.Zero));
 			await Assert.That(file.IsComplete).IsTrue();
 			await Assert.That(file.Entries).Count().IsEqualTo(640);
-			await Assert.That(file.Entries[0]).IsEqualTo(new DanmakuFileEntryDto(TimeSpan.Zero, new DanmakuEntryDto.Comment(new DanmuSender(1, "观众", GuardLevel.None, null), "日常0", false)));
+			await Assert.That(file.Entries[0]).IsEqualTo(new DanmakuFileEntryDto(TimeSpan.Zero, new DanmakuEntryDto.Comment(new DanmakuSenderDto(1, "观众", GuardLevel.None, null), "日常0", false)));
 			await Assert.That(file.Density.BinWidth).IsEqualTo(TimeSpan.FromSeconds(5));
 			await Assert.That(file.Density.Counts.Sum()).IsEqualTo(640);
 			await Assert.That(file.Density.Counts[180]).IsEqualTo(42);

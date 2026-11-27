@@ -1,6 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 
-namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
+namespace BilibiliLiveRecordDownLoader.Application.Tests.Domain;
 
 public sealed class ReconnectBackoffTest
 {

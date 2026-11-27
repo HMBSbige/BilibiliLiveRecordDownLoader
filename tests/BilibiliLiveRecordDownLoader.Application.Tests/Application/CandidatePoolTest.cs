@@ -1,4 +1,3 @@
-using BilibiliLive.Models;
 using BilibiliLiveRecordDownLoader.Application.Recording;
 using System.Globalization;
 
@@ -19,37 +18,37 @@ public sealed class CandidatePoolTest
 		Rejected
 	}
 
-	private static LiveStreamCandidate.Listed Candidate(StreamFormat format, string signature, params string[] hosts)
+	private static StreamCandidate.Listed Candidate(StreamFormat format, string signature, params string[] hosts)
 	{
-		return new LiveStreamCandidate.Listed(StreamProtocol.HttpHls, format, StreamCodec.Avc, 10000, [], [.. hosts.Select(host => new Uri($"https://{host}/live/index.m3u8?sign={signature}"))]);
+		return new StreamCandidate.Listed(StreamProtocol.HttpHls, format, StreamCodec.Avc, 10000, [], [.. hosts.Select(host => new Uri($"https://{host}/live/index.m3u8?sign={signature}"))]);
 	}
 
-	private static LiveStreamCandidate[] TwoHosts(string signature)
+	private static StreamCandidate[] TwoHosts(string signature)
 	{
 		return [Candidate(StreamFormat.Fmp4, signature, "a.test", "b.test")];
 	}
 
-	private static LiveStreamCandidate[] TwoStreams(string signature)
+	private static StreamCandidate[] TwoStreams(string signature)
 	{
 		return [Candidate(StreamFormat.Fmp4, signature, "a.test", "b.test"), Candidate(StreamFormat.Ts, signature, "a.test")];
 	}
 
-	private static Open Always(LiveStreamCandidate candidate, Uri uri)
+	private static Open Always(StreamCandidate candidate, Uri uri)
 	{
 		return Open.Opens;
 	}
 
-	private static Open Never(LiveStreamCandidate candidate, Uri uri)
+	private static Open Never(StreamCandidate candidate, Uri uri)
 	{
 		return Open.Fails;
 	}
 
-	private static Open OnlyB(LiveStreamCandidate candidate, Uri uri)
+	private static Open OnlyB(StreamCandidate candidate, Uri uri)
 	{
 		return uri.Host is "b.test" ? Open.Opens : Open.Fails;
 	}
 
-	private static Open RejectFmp4(LiveStreamCandidate candidate, Uri uri)
+	private static Open RejectFmp4(StreamCandidate candidate, Uri uri)
 	{
 		return candidate.Format is StreamFormat.Fmp4 ? Open.Rejected : Open.Opens;
 	}
@@ -75,13 +74,13 @@ public sealed class CandidatePoolTest
 	{
 		Pool pool = new(static sign =>
 		[
-			new LiveStreamCandidate.Variant(StreamCodec.Avc, 25000, null, [new Uri($"https://a.test/live-bvc/1/live_a_b_c/index.m3u8?sign={sign}")]),
-			new LiveStreamCandidate.Variant(StreamCodec.Avc, 10000, null, [new Uri($"https://a.test/live-bvc/1/live_a_b_c_bluray/index.m3u8?sign={sign}")]),
+			new StreamCandidate.Variant(StreamCodec.Avc, 25000, null, [new Uri($"https://a.test/live-bvc/1/live_a_b_c/index.m3u8?sign={sign}")]),
+			new StreamCandidate.Variant(StreamCodec.Avc, 10000, null, [new Uri($"https://a.test/live-bvc/1/live_a_b_c_bluray/index.m3u8?sign={sign}")]),
 			Candidate(StreamFormat.Fmp4, sign, "a.test")
 		]);
 
-		string first = await pool.OpenAsync(static (candidate, _) => candidate is LiveStreamCandidate.Variant { Qn: 10000 } ? Open.Opens : Open.Fails);
-		string second = await pool.OpenAsync(static (candidate, _) => candidate is LiveStreamCandidate.Listed ? Open.Opens : Open.Fails);
+		string first = await pool.OpenAsync(static (candidate, _) => candidate is StreamCandidate.Variant { Qn: 10000 } ? Open.Opens : Open.Fails);
+		string second = await pool.OpenAsync(static (candidate, _) => candidate is StreamCandidate.Listed ? Open.Opens : Open.Fails);
 
 		using (Assert.Multiple())
 		{
@@ -271,26 +270,26 @@ public sealed class CandidatePoolTest
 	}
 
 	// 和录制时一样逐个打开候选流的主机，打开失败就标记
-	private sealed class Pool(Func<string, LiveStreamCandidate[]> create)
+	private sealed class Pool(Func<string, StreamCandidate[]> create)
 	{
 		private readonly CandidatePool _pool = new(NullLogger.Instance);
-		private (LiveStreamCandidate Candidate, Uri Endpoint)? _opened;
+		private (StreamCandidate Candidate, Uri Endpoint)? _opened;
 
 		public CandidateRequest Request { get; set; } = new(false, default, [], []);
 
 		public int Requests { get; private set; }
 
-		public async Task<string> OpenAsync(Func<LiveStreamCandidate, Uri, Open> opens)
+		public async Task<string> OpenAsync(Func<StreamCandidate, Uri, Open> opens)
 		{
 			List<string> tried = [];
 			_opened = null;
 
-			await foreach ((_, LiveStreamCandidate candidate) in _pool.GetCandidatesAsync(Request, FetchAsync, CancellationToken.None))
+			await foreach ((_, StreamCandidate candidate) in _pool.GetCandidatesAsync(Request, FetchAsync, CancellationToken.None))
 			{
 				string label = candidate switch
 				{
-					LiveStreamCandidate.Listed listed => listed.Format.ToString(),
-					LiveStreamCandidate.Variant variant => $"Variant{variant.Qn}"
+					StreamCandidate.Listed listed => listed.Format.ToString(),
+					StreamCandidate.Variant variant => $"Variant{variant.Qn}"
 				};
 
 				foreach (Uri uri in candidate.Urls)
@@ -314,7 +313,7 @@ public sealed class CandidatePoolTest
 
 		public AttemptVerdict End(TimeSpan activeDuration, RecordingEnd? end = null, QualityRestriction? restriction = null)
 		{
-			(LiveStreamCandidate candidate, Uri endpoint) = _opened ?? throw new InvalidOperationException("No stream is open.");
+			(StreamCandidate candidate, Uri endpoint) = _opened ?? throw new InvalidOperationException("No stream is open.");
 			return _pool.OnAttemptEnded(new RecordingAttempt(candidate, endpoint, restriction, activeDuration, end ?? new RecordingEnd.Completed(StreamEndReason.EndOfStream)));
 		}
 

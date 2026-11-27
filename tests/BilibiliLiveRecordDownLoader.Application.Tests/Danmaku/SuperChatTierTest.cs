@@ -1,5 +1,3 @@
-using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
-
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Danmaku;
 
 public sealed class SuperChatTierTest

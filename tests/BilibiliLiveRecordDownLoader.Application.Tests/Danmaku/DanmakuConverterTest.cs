@@ -1,12 +1,13 @@
 using BilibiliLive.Danmu;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Danmaku;
+using DanmuGuardLevel = BilibiliLive.Danmu.GuardLevel;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Danmaku;
 
 public sealed class DanmakuConverterTest
 {
-	private static readonly DanmuSender Sender = new(42, "观众", GuardLevel.Captain, new DanmuMedal(21, "牌子", 0x1A544B, true));
+	private static readonly DanmuSender Sender = new(42, "观众", DanmuGuardLevel.Captain, new DanmuMedal(21, "牌子", 0x1A544B, true));
 
 	private static readonly TimeSpan Time = TimeSpan.FromSeconds(12.5);
 
@@ -52,12 +53,24 @@ public sealed class DanmakuConverterTest
 	[Test]
 	public async Task GuardKeepsThePaidPriceAndRenewalAsync()
 	{
-		DanmuMessage.GuardBought guard = new(Sender, GuardLevel.Captain, 3, 414000, true);
+		DanmuMessage.GuardBought guard = new(Sender, DanmuGuardLevel.Captain, 3, 414000, true);
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(DanmakuConverter.ToRecord(guard, Time, Profile())).IsEqualTo(new DanmakuRecord.Guard(Time, 42, "观众", GuardLevel.Captain, 3, 414000) { IsRenewal = true });
 			await Assert.That(DanmakuConverter.ToRecord(guard, Time, Profile(guards: false))).IsNull();
+		}
+	}
+
+	[Test]
+	public async Task LiveEntriesKeepTheSenderBadgeAndGuardLevelAsync()
+	{
+		DanmakuSenderDto sender = new(42, "观众", GuardLevel.Captain, new DanmakuMedalDto(21, "牌子", 0x1A544B, true));
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(DanmakuConverter.ToEntry(new DanmuMessage.Comment(Sender, "文本", 1, 25, 0xFFFFFF, DateTimeOffset.UnixEpoch, "0", true))).IsEqualTo(new DanmakuEntryDto.Comment(sender, "文本", true));
+			await Assert.That(DanmakuConverter.ToEntry(new DanmuMessage.GuardBought(Sender, DanmuGuardLevel.Admiral, 3, 414000, true))).IsEqualTo(new DanmakuEntryDto.Guard(sender, GuardLevel.Admiral, 3, 414000, true));
 		}
 	}
 
@@ -108,8 +121,8 @@ public sealed class DanmakuConverterTest
 		);
 	}
 
-	private static DanmuSender FileSender(long uid, string name)
+	private static DanmakuSenderDto FileSender(long uid, string name)
 	{
-		return new DanmuSender(uid, name, GuardLevel.None, null);
+		return new DanmakuSenderDto(uid, name, GuardLevel.None, null);
 	}
 }

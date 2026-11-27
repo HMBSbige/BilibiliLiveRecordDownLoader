@@ -5,6 +5,7 @@ using BilibiliLiveRecordDownLoader.Application.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using System.Globalization;
 using System.Xml;
+using DanmuGuardLevel = BilibiliLive.Danmu.GuardLevel;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
 
@@ -323,7 +324,7 @@ public sealed class RoomDanmakuRecordingTest
 		await loop.WaitUntilAsync(static snapshot => snapshot.Danmaku.IsRecording);
 
 		await danmu.SendAsync(Comment("录着呢"));
-		await danmu.SendAsync(new DanmuMessage.SuperChat(1, new DanmuSender(42, "老板", GuardLevel.Captain, null), "醒目留言", 30000, TimeSpan.FromSeconds(60)));
+		await danmu.SendAsync(new DanmuMessage.SuperChat(1, new DanmuSender(42, "老板", DanmuGuardLevel.Captain, null), "醒目留言", 30000, TimeSpan.FromSeconds(60)));
 
 		using IDisposable subscription = loop.Session.Danmaku.Subscribe();
 		IReadOnlyList<LiveDanmakuEntryDto> entries = loop.Session.Danmaku.Feed.GetEntries(0);
@@ -333,7 +334,7 @@ public sealed class RoomDanmakuRecordingTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(entries.Select(static entry => entry.Sequence)).IsEquivalentTo([1L, 2], CollectionOrdering.Matching);
-			await Assert.That(entries[1].Entry).IsEqualTo(new DanmakuEntryDto.SuperChat(1, new DanmuSender(42, "老板", GuardLevel.Captain, null), "醒目留言", 30000));
+			await Assert.That(entries[1].Entry).IsEqualTo(new DanmakuEntryDto.SuperChat(1, new DanmakuSenderDto(42, "老板", GuardLevel.Captain, null), "醒目留言", 30000));
 			await Assert.That(status).IsEqualTo(new DanmakuFeedStatus(DanmakuConnectionState.Connected, 1, 0, true, 2, null));
 			await Assert.That(snapshot).IsEqualTo(new RoomDanmakuSnapshot(true));
 		}
@@ -362,7 +363,7 @@ public sealed class RoomDanmakuRecordingTest
 
 	private static DanmuMessage.Comment Comment(string text)
 	{
-		return new DanmuMessage.Comment(new DanmuSender(0, "观***", GuardLevel.None, null), text, 1, 25, 0xFFFFFF, DateTimeOffset.UnixEpoch, "a16fe0dd", false);
+		return new DanmuMessage.Comment(new DanmuSender(0, "观***", DanmuGuardLevel.None, null), text, 1, 25, 0xFFFFFF, DateTimeOffset.UnixEpoch, "a16fe0dd", false);
 	}
 
 	private static async Task SendSecondsAsync(RecordingLoopHarness loop, StreamRequest stream, int from, int to)

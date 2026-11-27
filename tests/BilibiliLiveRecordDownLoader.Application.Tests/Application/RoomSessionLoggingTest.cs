@@ -23,7 +23,7 @@ public sealed class RoomSessionLoggingTest
 			.BuildServiceProvider();
 		await using RoomSession session = services.GetRequiredService<RoomSessionFactory>().Create(new RoomConfig { RoomId = ExpectedRoomId }, static () => { });
 
-		session.Apply(new LiveRoomInfo(ExpectedRoomId, 0, 1, "streamer", "title", LiveStatus.Idle));
+		session.Apply(new LiveRoomInfo(ExpectedRoomId, 0, 1, "streamer", "title", Bili.LiveStatus.Idle));
 
 		await Assert.That(logs.Entries).Count().IsEqualTo(2).And.All(static entry => entry.RoomId is ExpectedRoomId);
 	}

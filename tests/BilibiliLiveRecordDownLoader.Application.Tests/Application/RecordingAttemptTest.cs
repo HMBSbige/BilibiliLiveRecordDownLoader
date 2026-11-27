@@ -1,4 +1,3 @@
-using BilibiliLive.Models;
 using BilibiliLiveRecordDownLoader.Application.Recording;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
@@ -35,6 +34,6 @@ public sealed class RecordingAttemptTest
 	private static RecordingAttempt CreateAttempt(TimeSpan activeDuration, RecordingEnd end)
 	{
 		Uri endpoint = new("https://a.test/");
-		return new RecordingAttempt(new LiveStreamCandidate.Listed(StreamProtocol.HttpHls, StreamFormat.Ts, StreamCodec.Avc, 10000, [], [endpoint]), endpoint, null, activeDuration, end);
+		return new RecordingAttempt(new StreamCandidate.Listed(StreamProtocol.HttpHls, StreamFormat.Ts, StreamCodec.Avc, 10000, [], [endpoint]), endpoint, null, activeDuration, end);
 	}
 }

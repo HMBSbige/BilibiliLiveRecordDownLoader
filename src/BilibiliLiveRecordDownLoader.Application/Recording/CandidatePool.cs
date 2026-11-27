@@ -18,7 +18,7 @@ internal sealed partial class CandidatePool(ILogger logger)
 	// 403 多半是签名作废，验证之前就被拒的地址从来没能用过，不算；其他节点不校验时靠后的流还能录，不重新请求就回不到首选流：整路打不开就立即重新请求，从别的主机打开了就录完这次再请求
 	private bool _isRejected;
 
-	public async IAsyncEnumerable<(CandidateBatch Batch, LiveStreamCandidate Candidate)> GetCandidatesAsync(CandidateRequest request, Func<CancellationToken, Task<CandidateBatch>> fetch, [EnumeratorCancellation] CancellationToken cancellationToken)
+	public async IAsyncEnumerable<(CandidateBatch Batch, StreamCandidate Candidate)> GetCandidatesAsync(CandidateRequest request, Func<CancellationToken, Task<CandidateBatch>> fetch, [EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		if (_batch?.Request != request)
 		{
@@ -29,7 +29,7 @@ internal sealed partial class CandidatePool(ILogger logger)
 		{
 			CandidateBatch batch = _batch ?? Adopt(await fetch(cancellationToken));
 
-			foreach (LiveStreamCandidate offered in batch.Candidates)
+			foreach (StreamCandidate offered in batch.Candidates)
 			{
 				if (WithoutFailedHosts(offered) is not { } candidate)
 				{
@@ -52,7 +52,7 @@ internal sealed partial class CandidatePool(ILogger logger)
 		}
 	}
 
-	public void MarkFailed(LiveStreamCandidate candidate, Uri endpoint, bool isRejected)
+	public void MarkFailed(StreamCandidate candidate, Uri endpoint, bool isRejected)
 	{
 		StreamEndpoint failed = StreamEndpoint.From(candidate, endpoint);
 
@@ -146,7 +146,7 @@ internal sealed partial class CandidatePool(ILogger logger)
 		_rejectedBeforeVerified.Clear();
 	}
 
-	private LiveStreamCandidate? WithoutFailedHosts(LiveStreamCandidate candidate)
+	private StreamCandidate? WithoutFailedHosts(StreamCandidate candidate)
 	{
 		if (_failedEndpoints.Count is 0 || candidate.Urls.All(uri => IsUntried(candidate, uri)))
 		{
@@ -162,7 +162,7 @@ internal sealed partial class CandidatePool(ILogger logger)
 		return batch.Candidates.Any(candidate => candidate.Urls.Any(uri => IsUntried(candidate, uri)));
 	}
 
-	private bool IsUntried(LiveStreamCandidate candidate, Uri uri)
+	private bool IsUntried(StreamCandidate candidate, Uri uri)
 	{
 		return !_failedEndpoints.Contains(StreamEndpoint.From(candidate, uri));
 	}
@@ -174,9 +174,9 @@ internal sealed partial class CandidatePool(ILogger logger)
 	// Uri 缓存了 Host 和 Port，Authority 每次都要拼新字符串
 	private readonly record struct StreamEndpoint(StreamProtocol Protocol, StreamFormat Format, StreamCodec Codec, long? VariantQn, string Host, int Port)
 	{
-		public static StreamEndpoint From(LiveStreamCandidate candidate, Uri uri)
+		public static StreamEndpoint From(StreamCandidate candidate, Uri uri)
 		{
-			return new StreamEndpoint(candidate.Protocol, candidate.Format, candidate.Codec, (candidate as LiveStreamCandidate.Variant)?.Qn, uri.Host, uri.Port);
+			return new StreamEndpoint(candidate.Protocol, candidate.Format, candidate.Codec, (candidate as StreamCandidate.Variant)?.Qn, uri.Host, uri.Port);
 		}
 	}
 }

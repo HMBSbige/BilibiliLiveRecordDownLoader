@@ -1,6 +1,3 @@
-global using BilibiliLive.Danmu;
-global using BilibiliLive.Enums;
-global using BilibiliLive.Models;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Accounts;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Lifecycle;
@@ -13,8 +10,10 @@ global using BilibiliLiveRecordDownLoader.Application.Contracts.Tasks;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Updates;
 global using BilibiliLiveRecordDownLoader.Domain.Shared;
 global using BilibiliLiveRecordDownLoader.Domain.Shared.Configuration;
+global using BilibiliLiveRecordDownLoader.Domain.Shared.Danmaku;
 global using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 global using BilibiliLiveRecordDownLoader.Domain.Shared.Recording;
+global using BilibiliLiveRecordDownLoader.Domain.Shared.Rooms;
 global using BilibiliLiveRecordDownLoader.ViewModels.Common;
 global using BilibiliLiveRecordDownLoader.ViewModels.Danmaku;
 global using BilibiliLiveRecordDownLoader.ViewModels.Dialogs;

@@ -161,7 +161,7 @@ internal sealed class RoomAppService(BilibiliApiClient apiClient, IAppConfigMana
 				isAdded = FindByAnyId(room.RoomId) is not null;
 			}
 
-			yield return new FollowedRoomDto(room.RoomId, room.UserName, room.Title, room.LiveStatus, isAdded);
+			yield return new FollowedRoomDto(room.RoomId, room.UserName, room.Title, room.LiveStatus.ToDomain(), isAdded);
 		}
 	}
 

@@ -1,6 +1,6 @@
-namespace BilibiliLiveRecordDownLoader.Application.Rooms;
+namespace BilibiliLiveRecordDownLoader.Domain.Rooms;
 
-internal static class RoomOrder
+public static class RoomOrder
 {
 	public static bool MoveBefore<T>(List<T> items, Func<T, long> getRoomId, IReadOnlySet<long> roomIds, long? before)
 	{

@@ -13,7 +13,7 @@ internal sealed partial class LiveRecorder(BilibiliApiClient apiClient, IHttpCli
 	public async Task<RecordingAttempt> RecordAsync(long roomId, RecordingProfile profile, LiveRecordingSession liveSession, IRecordingObserver observer, SplitControl split, Func<string?> getFileTitle, CancellationToken cancellationToken)
 	{
 		AppConfig config = await configManager.GetAsync(cancellationToken);
-		(LiveStreamSession session, LiveStreamCandidate candidate, CandidateBatch batch) = await OpenAsync(roomId, profile, config.Cookie is not null, liveSession.CandidatePool, cancellationToken);
+		(LiveStreamSession session, StreamCandidate candidate, CandidateBatch batch) = await OpenAsync(roomId, profile, config.Cookie is not null, liveSession.CandidatePool, cancellationToken);
 		Uri endpoint = session.Source;
 
 		try
@@ -91,11 +91,11 @@ internal sealed partial class LiveRecorder(BilibiliApiClient apiClient, IHttpCli
 		}
 	}
 
-	private async Task<(LiveStreamSession Session, LiveStreamCandidate Candidate, CandidateBatch Batch)> OpenAsync(long roomId, RecordingProfile profile, bool hasCookie, CandidatePool pool, CancellationToken cancellationToken)
+	private async Task<(LiveStreamSession Session, StreamCandidate Candidate, CandidateBatch Batch)> OpenAsync(long roomId, RecordingProfile profile, bool hasCookie, CandidatePool pool, CancellationToken cancellationToken)
 	{
 		// FastestResponse 同时打开各个主机，失败回调可能并发
 		Lock failureLock = new();
-		(LiveStreamCandidate Candidate, Uri Uri, Exception Exception)? lastFailure = null;
+		(StreamCandidate Candidate, Uri Uri, Exception Exception)? lastFailure = null;
 
 		// 主播没在推流时 CDN 返回 404
 		bool isEveryFailureNotFound = true;
@@ -103,7 +103,7 @@ internal sealed partial class LiveRecorder(BilibiliApiClient apiClient, IHttpCli
 		CandidateRequest request = CandidateRequest.Create(profile, hasCookie);
 		HttpClient httpClient = httpClientFactory.CreateClient(HttpClientNames.BilibiliStream);
 
-		await foreach ((CandidateBatch batch, LiveStreamCandidate candidate) in pool.GetCandidatesAsync(request, ct => RequestCandidatesAsync(roomId, profile, request, ct), cancellationToken))
+		await foreach ((CandidateBatch batch, StreamCandidate candidate) in pool.GetCandidatesAsync(request, ct => RequestCandidatesAsync(roomId, profile, request, ct), cancellationToken))
 		{
 			// 换了一批说明旧签名地址全部打不开，结果只看新的一批：旧地址 403、新地址 404 是主播没在推流
 			if (!ReferenceEquals(batch, lastBatch))
@@ -115,7 +115,7 @@ internal sealed partial class LiveRecorder(BilibiliApiClient apiClient, IHttpCli
 
 			try
 			{
-				return (await LiveStreamReader.OpenAsync(httpClient, candidate, profile.HostSelection, profile.StreamConnectTimeout, logger, (uri, exception) => OnHostFailed(candidate, uri, exception), timeProvider, cancellationToken), candidate, batch);
+				return (await LiveStreamReader.OpenAsync(httpClient, candidate.ToBilibili(), profile.HostSelection.ToBilibili(), profile.StreamConnectTimeout, logger, (uri, exception) => OnHostFailed(candidate, uri, exception), timeProvider, cancellationToken), candidate, batch);
 			}
 			catch (AggregateException) when (!cancellationToken.IsCancellationRequested)
 			{
@@ -130,11 +130,11 @@ internal sealed partial class LiveRecorder(BilibiliApiClient apiClient, IHttpCli
 		string endpointFailed = AppLanguage.Current.RecordingEndpointFailed.ToString(failed.DisplayName, host.Host, RecordingEnd.GetDisplayText(error));
 		throw new StreamUnavailableException($"None of the live stream endpoints could be opened, the last one failed with {failed.Name} {host.Host}: {error.Message}", AppLanguage.Current.RecordingStreamsUnavailable.ToString(endpointFailed), isEveryFailureNotFound);
 
-		void OnHostFailed(LiveStreamCandidate candidate, Uri uri, Exception exception)
+		void OnHostFailed(StreamCandidate candidate, Uri uri, Exception exception)
 		{
 			pool.MarkFailed(candidate, uri, exception is HttpRequestException { StatusCode: HttpStatusCode.Forbidden });
 
-			if (candidate is LiveStreamCandidate.Variant)
+			if (candidate is StreamCandidate.Variant)
 			{
 				LogVariantUnavailable(logger, candidate.Name, uri.Host, exception.Message);
 				return;
@@ -152,8 +152,8 @@ internal sealed partial class LiveRecorder(BilibiliApiClient apiClient, IHttpCli
 
 	private async Task<CandidateBatch> RequestCandidatesAsync(long roomId, RecordingProfile profile, CandidateRequest request, CancellationToken cancellationToken)
 	{
-		LiveStreamListing listing = await apiClient.GetStreamCandidatesAsync(roomId, profile.Quality.Qn, cancellationToken);
-		IReadOnlyList<LiveStreamCandidate.Listed> listed = CandidateOrder.Sort(listing.Candidates, profile);
+		StreamListing listing = (await apiClient.GetStreamCandidatesAsync(roomId, profile.Quality.Qn, cancellationToken)).ToDomain();
+		IReadOnlyList<StreamCandidate.Listed> listed = CandidateOrder.Sort(listing.Candidates, profile);
 
 		if (listed is [])
 		{
@@ -162,7 +162,7 @@ internal sealed partial class LiveRecorder(BilibiliApiClient apiClient, IHttpCli
 
 		// 接口有低于所选画质的流就去主播放列表找：accept_qn 不一定列出高于原画的档位，不能凭它判断是否受限
 		// 匿名时所选画质可能只有一种编码，它打不开时还能试其他编码的同一档；配了 Cookie 也可能已经失效，所以不看是否登录
-		IReadOnlyList<LiveStreamCandidate.Variant> variants = profile.Quality != StreamQuality.Default && listed.Any(candidate => candidate.Qn < profile.Quality.Qn)
+		IReadOnlyList<StreamCandidate.Variant> variants = profile.Quality != StreamQuality.Default && listed.Any(candidate => candidate.Qn < profile.Quality.Qn)
 			? await GetVariantsAsync(roomId, profile, listed, cancellationToken)
 			: [];
 
@@ -173,7 +173,7 @@ internal sealed partial class LiveRecorder(BilibiliApiClient apiClient, IHttpCli
 
 		Dictionary<long, string> qualityNames = new(listing.QualityNames);
 
-		foreach (LiveStreamCandidate.Variant variant in variants)
+		foreach (StreamCandidate.Variant variant in variants)
 		{
 			if (variant.QualityName is { } name)
 			{
@@ -183,14 +183,14 @@ internal sealed partial class LiveRecorder(BilibiliApiClient apiClient, IHttpCli
 
 		// 直播间列表按合并后的名称显示画质，变体的错误提示也用它，两边叫法才一致
 		// 选出的变体可能比接口给的流高、低或同一画质，要合起来一起排
-		LiveStreamCandidate[] candidates = [.. listed, .. variants.Select(variant => variant with { QualityName = qualityNames.GetValueOrDefault(variant.Qn) })];
+		StreamCandidate[] candidates = [.. listed, .. variants.Select(variant => variant with { QualityName = qualityNames.GetValueOrDefault(variant.Qn) })];
 		return new CandidateBatch(CandidateOrder.Sort(candidates, profile), qualityNames, request);
 	}
 
-	private async Task<IReadOnlyList<LiveStreamCandidate.Variant>> GetVariantsAsync(long roomId, RecordingProfile profile, IReadOnlyList<LiveStreamCandidate.Listed> listed, CancellationToken cancellationToken)
+	private async Task<IReadOnlyList<StreamCandidate.Variant>> GetVariantsAsync(long roomId, RecordingProfile profile, IReadOnlyList<StreamCandidate.Listed> listed, CancellationToken cancellationToken)
 	{
-		IReadOnlyList<LiveStreamCandidate.Variant> fetched = await MasterPlaylistCandidates.FetchAsync(TryFetchAsync, profile.Quality, cancellationToken);
-		IReadOnlyList<LiveStreamCandidate.Variant> variants = MasterPlaylistCandidates.Select(fetched, listed, profile);
+		IReadOnlyList<StreamCandidate.Variant> fetched = await MasterPlaylistCandidates.FetchAsync(TryFetchAsync, profile.Quality, cancellationToken);
+		IReadOnlyList<StreamCandidate.Variant> variants = MasterPlaylistCandidates.Select(fetched, listed, profile);
 
 		// 请求失败时已经记过原因
 		if (variants is [] && fetched is not [])
@@ -201,11 +201,11 @@ internal sealed partial class LiveRecorder(BilibiliApiClient apiClient, IHttpCli
 
 		return variants;
 
-		async Task<IReadOnlyList<LiveStreamCandidate.Variant>> TryFetchAsync(long qn, CancellationToken ct)
+		async Task<IReadOnlyList<StreamCandidate.Variant>> TryFetchAsync(long qn, CancellationToken ct)
 		{
 			try
 			{
-				return await apiClient.GetMasterPlaylistVariantsAsync(roomId, qn, ct);
+				return [.. (await apiClient.GetMasterPlaylistVariantsAsync(roomId, qn, ct)).Select(static variant => variant.ToDomain())];
 			}
 			catch (Exception exception) when (!ct.IsCancellationRequested)
 			{
@@ -243,7 +243,7 @@ internal sealed partial class LiveRecorder(BilibiliApiClient apiClient, IHttpCli
 		return maxSilence + SampleInterval is { } silence && silence > configured ? silence : configured;
 	}
 
-	private async Task<(RecordingEnd End, TimeSpan ActiveDuration)> RecordToFileAsync(LiveStreamSession session, LiveStreamCandidate candidate, RecordingStream stream, string path, Func<DateTimeOffset, string> reservePath, TimeSpan idleTimeout, IRecordingObserver observer, SplitControl split, CancellationToken cancellationToken)
+	private async Task<(RecordingEnd End, TimeSpan ActiveDuration)> RecordToFileAsync(LiveStreamSession session, StreamCandidate candidate, RecordingStream stream, string path, Func<DateTimeOffset, string> reservePath, TimeSpan idleTimeout, IRecordingObserver observer, SplitControl split, CancellationToken cancellationToken)
 	{
 		// 录制中途也可能打开分段，所以不分段时同样按容器解析
 		MediaSplitter splitter = CreateSplitter(candidate);
@@ -300,7 +300,7 @@ internal sealed partial class LiveRecorder(BilibiliApiClient apiClient, IHttpCli
 		}
 	}
 
-	internal static MediaSplitter CreateSplitter(LiveStreamCandidate candidate)
+	internal static MediaSplitter CreateSplitter(StreamCandidate candidate)
 	{
 		return (candidate.Protocol, candidate.Format) switch
 		{

@@ -82,7 +82,7 @@ public sealed class RoomStreamRequestTest
 			.BuildServiceProvider();
 		await using RoomSession session = services.GetRequiredService<RoomSessionFactory>().Create(new RoomConfig { RoomId = RecordingLoopHarness.RoomId }, static () => { });
 
-		session.Apply(new LiveRoomInfo(RecordingLoopHarness.RoomId, 0, 1, "streamer", "title", LiveStatus.Live));
+		session.Apply(new LiveRoomInfo(RecordingLoopHarness.RoomId, 0, 1, "streamer", "title", Bili.LiveStatus.Live));
 		await TestWait.UntilAsync(() => session.GetSnapshot().LastError is not null, "the failure is shown", cancellationToken);
 
 		await Assert.That(session.GetSnapshot().LastError).IsEqualTo(isBlocked ? AppLanguage.Current.RequestRateLimited : AppLanguage.Current.RequestTimedOut);

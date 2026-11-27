@@ -1,6 +1,6 @@
 namespace BilibiliLiveRecordDownLoader.Application.Recording;
 
-internal sealed record RecordingAttempt(LiveStreamCandidate Candidate, Uri Endpoint, QualityRestriction? Restriction, TimeSpan ActiveDuration, RecordingEnd End)
+internal sealed record RecordingAttempt(StreamCandidate Candidate, Uri Endpoint, QualityRestriction? Restriction, TimeSpan ActiveDuration, RecordingEnd End)
 {
 	// 远长于 FLV 关键帧间隔和 HLS 分片时长
 	public static readonly TimeSpan QuickFailureThreshold = TimeSpan.FromSeconds(30);

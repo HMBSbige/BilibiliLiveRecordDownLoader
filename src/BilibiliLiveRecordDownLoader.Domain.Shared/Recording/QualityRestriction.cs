@@ -1,4 +1,4 @@
-namespace BilibiliLiveRecordDownLoader.Application.Contracts.Rooms;
+namespace BilibiliLiveRecordDownLoader.Domain.Shared.Recording;
 
 // Highest 是接口所列画质中不超过所选画质的最高一档，都超过时是最低的一档
 public closed record QualityRestriction(StreamQuality Highest)

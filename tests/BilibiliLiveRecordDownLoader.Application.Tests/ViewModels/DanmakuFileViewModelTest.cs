@@ -1,4 +1,3 @@
-using BilibiliLive.Danmu;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
@@ -45,7 +44,7 @@ public sealed class DanmakuFileViewModelTest
 			Entries =
 			[
 				new DanmakuFileEntryDto(TimeSpan.FromSeconds(10), FakeDanmakuFeed.Comment("a")),
-				new DanmakuFileEntryDto(TimeSpan.FromSeconds(20), new DanmakuEntryDto.Gift(new DanmuSender(1, "x", GuardLevel.None, null), "小花花", 1, 100)),
+				new DanmakuFileEntryDto(TimeSpan.FromSeconds(20), new DanmakuEntryDto.Gift(new DanmakuSenderDto(1, "x", GuardLevel.None, null), "小花花", 1, 100)),
 				new DanmakuFileEntryDto(TimeSpan.FromSeconds(30), FakeDanmakuFeed.Comment("b"))
 			]
 		};
@@ -189,7 +188,7 @@ public sealed class DanmakuFileViewModelTest
 	[Test]
 	public async Task SuperChatDeletionsMarkTheSuperChatInsteadOfBeingListedAsync()
 	{
-		DanmuSender sender = new(2, "老板", GuardLevel.None, null);
+		DanmakuSenderDto sender = new(2, "老板", GuardLevel.None, null);
 		DanmakuFileDto file = CreateFile() with
 		{
 			Entries =
