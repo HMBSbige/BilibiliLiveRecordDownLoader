@@ -2,6 +2,7 @@ using BilibiliLive;
 using BilibiliLiveRecordDownLoader.Application.Accounts;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Accounts;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
+using BilibiliLiveRecordDownLoader.Domain.Accounts;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.Infrastructure.Bilibili;
 using System.Collections.Concurrent;
@@ -22,6 +23,7 @@ public sealed class AccountAppServiceTest
 
 	private static readonly DateTimeOffset Now = new(2026, 11, 24, 0, 0, 0, TimeSpan.Zero);
 	private static readonly DateTimeOffset RenewedExpiry = new(2027, 5, 18, 10, 0, 0, TimeSpan.Zero);
+	private static readonly Func<QrCodeLoginResult> NetworkError = static () => throw Unavailable("offline");
 
 	public static IEnumerable<Func<(string Path, Func<HttpResponseMessage> Response, CookieRenewal Expected)>> RenewalFailures()
 	{
@@ -53,14 +55,22 @@ public sealed class AccountAppServiceTest
 		await Assert.ThrowsAsync<OperationCanceledException>(() => accounts.GetStatusAsync(cancellation.Token));
 	}
 
-	// 扫码对话框把 HttpRequestException 当作网络波动重试，HTTP 412 不能变成平台错误
+	// 账号接口的 HTTP 412 不算风控拦截，扫码轮询把它当作网络波动重试
 	[Test]
-	public async Task RejectedQrCodePollStaysAnHttpFailureAsync(CancellationToken cancellationToken)
+	public async Task RejectedQrCodePollIsRetriedAsAnUnavailablePlatformAsync(CancellationToken cancellationToken)
 	{
-		using HttpClient httpClient = new(new FakeBilibiliHandler(static _ => new HttpResponseMessage(HttpStatusCode.PreconditionFailed)));
-		AccountAppService accounts = Create(httpClient, new FakeConfigManager());
+		FakeBilibiliHandler handler = new(static _ => new HttpResponseMessage(HttpStatusCode.PreconditionFailed));
+		using HttpClient httpClient = new(handler);
+		FakeTimeProvider time = new(Now);
+		AccountAppService accounts = Create(httpClient, new FakeConfigManager(), time);
 
-		await Assert.ThrowsAsync<HttpRequestException>(() => accounts.PollQrCodeLoginAsync("key", cancellationToken));
+		LivePlatformUnavailableException? exception = await Assert.ThrowsAsync<LivePlatformUnavailableException>(() => WatchAsync(accounts, time, cancellationToken));
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(exception?.InnerException).IsTypeOf<HttpRequestException>();
+			await Assert.That(handler.Paths.Count).IsEqualTo(AccountAppService.MaxConsecutivePollFailures);
+		}
 	}
 
 	[Test]
@@ -74,11 +84,12 @@ public sealed class AccountAppServiceTest
 		}));
 		AppConfig config = AppConfig.CreateDefault();
 		FakeConfigManager configManager = new(config);
-		AccountAppService accounts = Create(httpClient, configManager);
+		FakeTimeProvider time = new(Now);
+		AccountAppService accounts = Create(httpClient, configManager, time);
 
-		QrCodeLoginState state = await accounts.PollQrCodeLoginAsync("abc", cancellationToken);
+		List<QrCodeLoginState> states = await WatchAsync(accounts, time, cancellationToken);
 
-		await Assert.That((state, config.Cookie, config.RefreshToken, config.CookieExpiresAt, configManager.UpdateCount)).IsEqualTo((QrCodeLoginState.Succeeded, "SESSDATA=s", "r", RenewedExpiry, 1));
+		await Assert.That((states.Single(), config.Cookie, config.RefreshToken, config.CookieExpiresAt, configManager.UpdateCount)).IsEqualTo((QrCodeLoginState.Succeeded, "SESSDATA=s", "r", RenewedExpiry, 1));
 	}
 
 	[Test]
@@ -263,9 +274,56 @@ public sealed class AccountAppServiceTest
 		}
 	}
 
-	private static AccountAppService Create(HttpClient httpClient, FakeConfigManager configManager)
+	[Test]
+	public async Task PollFailuresBelowTheLimitAreRetriedUntilTheLoginSucceedsAsync(CancellationToken cancellationToken)
 	{
-		return new AccountAppService(new BilibiliLivePlatform(new BilibiliApiClient(httpClient)), configManager, new FakeTimeProvider(Now), NullLogger<AccountAppService>.Instance);
+		const int tolerated = AccountAppService.MaxConsecutivePollFailures - 1;
+		ScriptedAccountApi accountApi = new
+		([
+			static () => throw new TimeoutException(),
+			.. Enumerable.Repeat(NetworkError, tolerated - 1),
+			static () => new QrCodeLoginResult.WaitingForConfirm(),
+			.. Enumerable.Repeat(NetworkError, tolerated),
+			static () => new QrCodeLoginResult.Succeeded(new LoginCredentials("SESSDATA=s", "r", RenewedExpiry))
+		]);
+		FakeTimeProvider time = new(Now);
+		AccountAppService accounts = new(accountApi, new FakeConfigManager(), time, NullLogger<AccountAppService>.Instance);
+
+		List<QrCodeLoginState> states = await WatchAsync(accounts, time, cancellationToken);
+
+		await Assert.That(states).IsEquivalentTo([QrCodeLoginState.WaitingForConfirm, QrCodeLoginState.Succeeded], CollectionOrdering.Matching);
+	}
+
+	[Test]
+	public async Task TooManyConsecutivePollFailuresEndTheLoginWithTheLastFailureAsync(CancellationToken cancellationToken)
+	{
+		ScriptedAccountApi accountApi = new([.. Enumerable.Range(1, AccountAppService.MaxConsecutivePollFailures).Select(static attempt => (Func<QrCodeLoginResult>)(() => throw Unavailable(attempt.ToString(CultureInfo.InvariantCulture))))]);
+		FakeTimeProvider time = new(Now);
+		AccountAppService accounts = new(accountApi, new FakeConfigManager(), time, NullLogger<AccountAppService>.Instance);
+
+		await Assert.ThrowsAsync<LivePlatformUnavailableException>(() => WatchAsync(accounts, time, cancellationToken)).WithMessage(AccountAppService.MaxConsecutivePollFailures.ToString(CultureInfo.InvariantCulture));
+	}
+
+	private static LivePlatformUnavailableException Unavailable(string message)
+	{
+		return new LivePlatformUnavailableException(message, new HttpRequestException(message));
+	}
+
+	// 不知道轮询的定时器何时建好，所以一直推进
+	private static async Task<List<QrCodeLoginState>> WatchAsync(AccountAppService accounts, FakeTimeProvider time, CancellationToken cancellationToken)
+	{
+		Task<List<QrCodeLoginState>> watching = accounts.WatchQrCodeLoginAsync("key", cancellationToken).ToListAsync(cancellationToken).AsTask();
+		await TestWait.UntilAsync(() =>
+		{
+			time.Advance(AccountAppService.PollInterval);
+			return watching.IsCompleted;
+		}, "the QR code login ends", cancellationToken);
+		return await watching;
+	}
+
+	private static AccountAppService Create(HttpClient httpClient, FakeConfigManager configManager, FakeTimeProvider? time = null)
+	{
+		return new AccountAppService(new BilibiliLivePlatform(new BilibiliApiClient(httpClient)), configManager, time ?? new FakeTimeProvider(Now), NullLogger<AccountAppService>.Instance);
 	}
 
 	private static AppConfig ScannedLogin(DateTimeOffset expiresAt)
@@ -346,6 +404,62 @@ public sealed class AccountAppServiceTest
 			path = path.StartsWith(CorrespondPath, StringComparison.Ordinal) ? CorrespondPath : path;
 			_requests.Enqueue((path, request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken)));
 			return await respond(path);
+		}
+	}
+
+	private sealed class ScriptedAccountApi(IReadOnlyList<Func<QrCodeLoginResult>> polls) : ILiveAccountApi
+	{
+		private int _next;
+
+		public async Task<QrCodeLoginResult> PollQrCodeLoginAsync(string key, CancellationToken cancellationToken)
+		{
+			await Task.Yield();
+			return polls[_next++]();
+		}
+
+		public Task<LiveAccount?> GetCurrentUserAsync(CancellationToken cancellationToken)
+		{
+			throw new NotSupportedException();
+		}
+
+		public Task<QrCodeLoginTicket> CreateQrCodeLoginAsync(CancellationToken cancellationToken)
+		{
+			throw new NotSupportedException();
+		}
+
+		public Task<CookieRefreshInfo> GetCookieRefreshInfoAsync(string cookie, CancellationToken cancellationToken)
+		{
+			throw new NotSupportedException();
+		}
+
+		public Task<LoginCredentials> RefreshCookieAsync(string cookie, string refreshToken, CookieRefreshInfo info, CancellationToken cancellationToken)
+		{
+			throw new NotSupportedException();
+		}
+
+		public Task ConfirmCookieRefreshAsync(string cookie, string previousRefreshToken, CancellationToken cancellationToken)
+		{
+			throw new NotSupportedException();
+		}
+
+		public Task LogoutAsync(string cookie, CancellationToken cancellationToken)
+		{
+			throw new NotSupportedException();
+		}
+
+		public bool IsSameSession(string? x, string? y)
+		{
+			throw new NotSupportedException();
+		}
+
+		public string MergeCookie(string? cookie, string updates)
+		{
+			throw new NotSupportedException();
+		}
+
+		public DateTimeOffset? GetSessionExpiry(string? cookie)
+		{
+			throw new NotSupportedException();
 		}
 	}
 }

@@ -3,8 +3,8 @@ using System.Net;
 
 namespace BilibiliLiveRecordDownLoader.Infrastructure.Bilibili;
 
-// 只翻译平台拒绝请求和 HttpClient 超时；网络错误和应答格式错误原样抛出
-// 查询房间时据此区分：平台拒绝的一批可以逐个重查，请求发不出去时继续请求只会更容易被风控拦截
+// 平台拒绝请求译成 LivePlatformException，HttpClient 超时译成 TimeoutException，请求没有送达或应答无法解析译成 LivePlatformUnavailableException
+// 查询房间时据此区分：平台拒绝的一批可以逐个重查；请求发不出去时继续请求只会更容易被风控拦截，所以不可达不能也用 LivePlatformException
 internal static class BilibiliExceptionTranslation
 {
 	/// <param name="isStatusBlocking">HTTP 412 是否算作风控拦截</param>
@@ -16,6 +16,7 @@ internal static class BilibiliExceptionTranslation
 			BilibiliApiException apiException => new LivePlatformException(GetError(apiException.Code), apiException.Code, apiException.Message, apiException),
 			HttpRequestException { StatusCode: HttpStatusCode.PreconditionFailed } httpException when isStatusBlocking => new LivePlatformException(LivePlatformError.Blocked, 0, httpException.Message, httpException),
 			OperationCanceledException canceled when RequestTimeout.IsTimedOut(canceled) => RequestTimeout.Translate(canceled),
+			HttpRequestException or IOException or JsonException or FormatException => new LivePlatformUnavailableException(exception.Message, exception),
 			_ => null
 		};
 	}

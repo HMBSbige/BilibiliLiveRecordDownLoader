@@ -2,16 +2,11 @@ namespace BilibiliLiveRecordDownLoader.ViewModels.Dialogs;
 
 public sealed partial class QrCodeLoginViewModel : DialogViewModel<bool>
 {
-	internal const int MaxConsecutivePollFailures = 5;
-	internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
-
 	private readonly IAccountAppService _accountAppService;
-	private readonly TimeProvider _timeProvider;
 
-	public QrCodeLoginViewModel(IAccountAppService accountAppService, TimeProvider timeProvider)
+	public QrCodeLoginViewModel(IAccountAppService accountAppService)
 	{
 		_accountAppService = accountAppService;
-		_timeProvider = timeProvider;
 		RefreshCommand.DisposeWith(Disposables);
 	}
 
@@ -73,22 +68,11 @@ public sealed partial class QrCodeLoginViewModel : DialogViewModel<bool>
 
 		QrCodeUrl = ticket.Url;
 
-		using PeriodicTimer timer = new(PollInterval, _timeProvider);
-		int failures = 0;
-
-		while (await timer.WaitForNextTickAsync(cancellationToken))
+		await foreach (QrCodeLoginState state in _accountAppService.WatchQrCodeLoginAsync(ticket.Key, cancellationToken))
 		{
-			try
-			{
-				State = await _accountAppService.PollQrCodeLoginAsync(ticket.Key, cancellationToken);
-				failures = 0;
-			}
-			catch (Exception exception) when (exception is HttpRequestException or TimeoutException && ++failures < MaxConsecutivePollFailures)
-			{
-				continue;
-			}
+			State = state;
 
-			switch (State)
+			switch (state)
 			{
 				case QrCodeLoginState.Succeeded:
 				{

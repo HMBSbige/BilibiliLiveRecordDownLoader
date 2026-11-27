@@ -15,7 +15,7 @@ public sealed class AccountViewModelTest
 	public static IEnumerable<Func<Exception>> CheckFailures()
 	{
 		yield return static () => new TaskCanceledException();
-		yield return static () => new HttpRequestException();
+		yield return static () => new LivePlatformUnavailableException("offline", new HttpRequestException("offline"));
 	}
 
 	[Test]
@@ -223,14 +223,7 @@ public sealed class AccountViewModelTest
 		using DialogHostViewModel dialogs = new();
 		using AccountViewModel viewModel = new(accounts, new SettingsAppService(new FakeConfigManager()), dialogs, notifications, time);
 
-		Task login = viewModel.QrCodeLoginCommand.Execute().ToTask(cancellationToken);
-		// 不知道轮询的定时器何时建好，所以一直推进
-		await TestWait.UntilAsync(() =>
-		{
-			time.Advance(QrCodeLoginViewModel.PollInterval);
-			return login.IsCompleted;
-		}, "the QR code login completes", cancellationToken);
-		await login;
+		await TestWait.ForAsync(viewModel.QrCodeLoginCommand.Execute().ToTask(cancellationToken), "the QR code login completes", cancellationToken);
 
 		await Assert.That(notifications.Shown).IsEquivalentTo([new ShownNotification(AppLanguage.Current.Account, AppLanguage.Current.LoginSucceeded, AppNotificationType.Success, null)]);
 	}
@@ -302,9 +295,9 @@ public sealed class AccountViewModelTest
 			return Task.FromResult(new QrCodeLoginTicketDto("https://example.com/qr", "key"));
 		}
 
-		public Task<QrCodeLoginState> PollQrCodeLoginAsync(string key, CancellationToken cancellationToken = default)
+		public IAsyncEnumerable<QrCodeLoginState> WatchQrCodeLoginAsync(string key, CancellationToken cancellationToken = default)
 		{
-			return Task.FromResult(QrCodeLoginState.Succeeded);
+			return AsyncEnumerable.Repeat(QrCodeLoginState.Succeeded, 1);
 		}
 
 		public Task LogoutAsync(CancellationToken cancellationToken = default)

@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace BilibiliLiveRecordDownLoader.Application.Recording;
 
 internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILiveStreamOpener opener, IRecordingFileSystem fileSystem, IAppConfigManager configManager, TimeProvider timeProvider, ILogger<LiveRecorder> logger)
@@ -183,7 +181,7 @@ internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILi
 
 		static bool IsRemoteFailure(Exception exception)
 		{
-			return exception is LivePlatformException or TimeoutException or HttpRequestException or IOException or FormatException or JsonException;
+			return exception is LivePlatformException or LivePlatformUnavailableException or TimeoutException;
 		}
 	}
 

@@ -5,7 +5,7 @@ public interface IAppConfigManager
 	// 加载配置之后才有效
 	bool IsLegacyConfigImported { get; }
 
-	// 与 GetAsync 返回的是同一个实例，加载之前为 null；只给不能等待的同步调用方用
+	// 与 GetAsync 返回的是同一个实例，加载之前为 null；给不能等待的同步调用方，以及不能排在保存后面的请求热路径用
 	AppConfig? LoadedConfig { get; }
 
 	// 返回进程内共享的实例，UpdateAsync 的修改立即反映在上面

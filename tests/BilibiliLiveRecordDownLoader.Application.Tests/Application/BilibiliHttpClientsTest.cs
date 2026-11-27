@@ -1,3 +1,4 @@
+using BilibiliLive.Http;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Infrastructure.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -60,7 +61,92 @@ public sealed class BilibiliHttpClientsTest
 		}
 	}
 
+	[Test]
+	public async Task RequestsUseTheLoadedConfigWithoutWaitingForTheConfigLockAsync(CancellationToken cancellationToken)
+	{
+		AppConfig loaded = AppConfig.CreateDefault();
+		loaded.UserAgent = "loaded-agent";
+		loaded.Cookie = LoginCookie;
+		TaskCompletionSource<AppConfig> locked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		CapturingHandler inner = new();
+		using HttpMessageInvoker invoker = CreateInvoker(new PendingConfigManager(loaded, locked.Task), inner);
+
+		Task<HttpResponseMessage> sending = invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://api.live.bilibili.com/"), cancellationToken);
+		await TestWait.ForAsync(sending, "the request is sent while the config lock is held", cancellationToken);
+		using HttpResponseMessage response = await sending;
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(inner.UserAgent).IsEqualTo("loaded-agent");
+			await Assert.That(inner.Cookie).Contains(LoginCookie);
+		}
+	}
+
+	[Test]
+	public async Task RequestsWaitForTheConfigBeforeItIsLoadedAsync(CancellationToken cancellationToken)
+	{
+		AppConfig config = AppConfig.CreateDefault();
+		config.Cookie = LoginCookie;
+		TaskCompletionSource<AppConfig> loading = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		CapturingHandler inner = new();
+		using HttpMessageInvoker invoker = CreateInvoker(new PendingConfigManager(null, loading.Task), inner);
+
+		Task<HttpResponseMessage> sending = invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://api.live.bilibili.com/"), cancellationToken);
+		await Assert.That(sending.IsCompleted).IsFalse();
+
+		loading.SetResult(config);
+		await TestWait.ForAsync(sending, "the request is sent once the config is loaded", cancellationToken);
+		using HttpResponseMessage response = await sending;
+		await Assert.That(inner.Cookie).Contains(LoginCookie);
+	}
+
+	private static HttpMessageInvoker CreateInvoker(IAppConfigManager configManager, HttpMessageHandler inner)
+	{
+		ServiceCollection services = new();
+		services.AddSingleton(configManager);
+		services.AddBilibiliHttpClients();
+		using ServiceProvider provider = services.BuildServiceProvider();
+		return new HttpMessageInvoker(new BilibiliRequestHandler(provider.GetRequiredService<BilibiliIdentity>()) { InnerHandler = inner });
+	}
+
 	private sealed record ReceivedRequest(string Host, string? Cookie);
+
+	// GetAsync 一直等到 config 完成，模拟配置锁被保存占着或配置还在加载
+	private sealed class PendingConfigManager(AppConfig? loadedConfig, Task<AppConfig> config) : IAppConfigManager
+	{
+		public bool IsLegacyConfigImported => false;
+
+		public AppConfig? LoadedConfig => loadedConfig;
+
+		public ValueTask<AppConfig> GetAsync(CancellationToken cancellationToken = default)
+		{
+			return new ValueTask<AppConfig>(config.WaitAsync(cancellationToken));
+		}
+
+		public ValueTask UpdateAsync(Action<AppConfig> update, CancellationToken cancellationToken = default)
+		{
+			throw new NotSupportedException();
+		}
+
+		public ValueTask UpdateAndSaveAsync(Action<AppConfig> update, CancellationToken cancellationToken = default)
+		{
+			throw new NotSupportedException();
+		}
+	}
+
+	private sealed class CapturingHandler : HttpMessageHandler
+	{
+		public string? UserAgent { get; private set; }
+
+		public string? Cookie { get; private set; }
+
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			UserAgent = request.Headers.UserAgent.ToString();
+			Cookie = request.Headers.TryGetValues("Cookie", out IEnumerable<string>? values) ? string.Join("; ", values) : null;
+			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+		}
+	}
 
 	private sealed class LoopbackServer : IAsyncDisposable
 	{

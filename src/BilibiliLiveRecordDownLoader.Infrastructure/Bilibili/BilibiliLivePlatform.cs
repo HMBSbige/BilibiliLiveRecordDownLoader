@@ -111,7 +111,7 @@ internal sealed class BilibiliLivePlatform(BilibiliApiClient apiClient) : ILiveR
 		}
 	}
 
-	// 扫码登录把 HttpRequestException 当作网络波动重试，账号接口的 HTTP 412 保持原样
+	// 账号接口的 HTTP 412 不算风控拦截，和网络错误一样译成 LivePlatformUnavailableException，扫码登录轮询时当作网络波动重试
 	private static async Task<T> CallAccountAsync<T>(Task<T> request)
 	{
 		try

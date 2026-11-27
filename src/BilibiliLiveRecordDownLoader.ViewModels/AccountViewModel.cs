@@ -110,7 +110,7 @@ public sealed partial class AccountViewModel : ViewModelBase
 	[ReactiveCommand]
 	internal async Task QrCodeLoginAsync(CancellationToken cancellationToken)
 	{
-		if (!await _dialogs.ShowAsync(new QrCodeLoginViewModel(_accountAppService, _timeProvider)))
+		if (!await _dialogs.ShowAsync(new QrCodeLoginViewModel(_accountAppService)))
 		{
 			return;
 		}

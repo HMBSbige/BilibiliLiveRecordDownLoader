@@ -187,6 +187,22 @@ public sealed class RoomAppServiceTest
 	}
 
 	[Test]
+	public async Task AddRangeFailsTheChunkWithoutRetryingWhenThePlatformIsUnreachableAsync(CancellationToken cancellationToken)
+	{
+		await using Harness harness = await Harness.CreateAsync();
+		harness.Handler.RoomInfoFailure = new HttpRequestException("offline");
+
+		IReadOnlyList<RoomAddResult> results = await harness.Rooms.AddRangeAsync([Room(732), Room(1)], cancellationToken);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(results).IsEquivalentTo([new RoomAddResult.Failed(732, "offline"), new RoomAddResult.Failed(1, "offline")], EqualityComparer<RoomAddResult>.Default, CollectionOrdering.Matching);
+			await Assert.That(harness.RoomInfoQueries).IsEquivalentTo(["732,1"], CollectionOrdering.Matching);
+			await Assert.That(harness.Config.UpdateCount).IsEqualTo(0);
+		}
+	}
+
+	[Test]
 	public async Task RefreshAppliesOneBatchedAnswerToEachRoomAsync(CancellationToken cancellationToken)
 	{
 		await using Harness harness = await Harness.CreateAsync();
@@ -416,6 +432,9 @@ public sealed class RoomAppServiceTest
 
 		public HttpStatusCode RoomInfoStatus { get; set; } = HttpStatusCode.OK;
 
+		// 请求没有送达，在 HTTP 这一层抛出
+		public Exception? RoomInfoFailure { get; set; }
+
 		public string Following { get; set; } = """{"code":0,"data":{"totalPage":0,"list":[]}}""";
 
 		public HttpStatusCode FollowingStatus { get; set; } = HttpStatusCode.OK;
@@ -460,6 +479,11 @@ public sealed class RoomAppServiceTest
 		private HttpResponseMessage RespondRoomInfo(string[] roomIds)
 		{
 			RoomInfoQueries.Enqueue(string.Join(',', roomIds));
+
+			if (RoomInfoFailure is { } failure)
+			{
+				throw failure;
+			}
 
 			if (RoomInfoStatus is not HttpStatusCode.OK)
 			{

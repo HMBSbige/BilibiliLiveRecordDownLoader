@@ -15,7 +15,8 @@ public interface IAccountAppService
 
 	Task<QrCodeLoginTicketDto> CreateQrCodeLoginAsync(CancellationToken cancellationToken = default);
 
-	Task<QrCodeLoginState> PollQrCodeLoginAsync(string key, CancellationToken cancellationToken = default);
+	// 每秒查一次并给出状态，登录成功或二维码过期后结束；平台不可达或请求超时连续 5 次才抛出最后一次的异常，其他失败立即抛出
+	IAsyncEnumerable<QrCodeLoginState> WatchQrCodeLoginAsync(string key, CancellationToken cancellationToken = default);
 
 	// 只有扫码登录的会话才在服务器上注销：手动填的 Cookie 可能和浏览器共用
 	Task LogoutAsync(CancellationToken cancellationToken = default);

@@ -1,10 +1,14 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace BilibiliLiveRecordDownLoader.Application.Accounts;
 
 [SuppressMessage("Design", "CA1001", Justification = "SemaphoreSlim 没有用到等待句柄，不需要释放")]
 internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IAppConfigManager configManager, TimeProvider timeProvider, ILogger<AccountAppService> logger) : IAccountAppService
 {
+	internal const int MaxConsecutivePollFailures = 5;
+	internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
+
 	// 续期之间、续期与退出之间都要串行：两次续期会拿同一个 refresh_token 各刷新一次，续期途中退出会漏掉新会话
 	private readonly SemaphoreSlim _renewal = new(1, 1);
 
@@ -58,7 +62,36 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 		return new QrCodeLoginTicketDto(ticket.Url, ticket.Key);
 	}
 
-	public async Task<QrCodeLoginState> PollQrCodeLoginAsync(string key, CancellationToken cancellationToken = default)
+	public async IAsyncEnumerable<QrCodeLoginState> WatchQrCodeLoginAsync(string key, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+	{
+		using PeriodicTimer timer = new(PollInterval, timeProvider);
+		int failures = 0;
+
+		while (await timer.WaitForNextTickAsync(cancellationToken))
+		{
+			QrCodeLoginState state;
+
+			// 扫码要等用户操作，期间偶尔一两次请求失败不该打断；连续失败才说明网络确实断了
+			try
+			{
+				state = await PollQrCodeLoginAsync(key, cancellationToken);
+				failures = 0;
+			}
+			catch (Exception exception) when (exception is LivePlatformUnavailableException or TimeoutException && ++failures < MaxConsecutivePollFailures)
+			{
+				continue;
+			}
+
+			yield return state;
+
+			if (state is QrCodeLoginState.Succeeded or QrCodeLoginState.Expired)
+			{
+				yield break;
+			}
+		}
+	}
+
+	private async Task<QrCodeLoginState> PollQrCodeLoginAsync(string key, CancellationToken cancellationToken)
 	{
 		QrCodeLoginResult result = await accountApi.PollQrCodeLoginAsync(key, cancellationToken);
 
