@@ -155,10 +155,10 @@ public sealed class MediaToolsViewModelTest
 			return GetVersion(cancellationToken);
 		}
 
-		public Task<Task<BackgroundTaskSnapshot>> QueueRemuxAsync(RemuxInput input, CancellationToken cancellationToken = default)
+		public Task QueueRemuxAsync(RemuxInput input, CancellationToken cancellationToken = default)
 		{
 			Remuxes.Enqueue(input);
-			return Task.FromResult(new TaskCompletionSource<BackgroundTaskSnapshot>().Task);
+			return Task.CompletedTask;
 		}
 
 		public Task QueueCutAsync(CutInput input, CancellationToken cancellationToken = default)

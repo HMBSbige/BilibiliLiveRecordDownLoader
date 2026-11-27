@@ -5,17 +5,15 @@ namespace BilibiliLiveRecordDownLoader.Views;
 
 public static class ViewsServiceCollectionExtensions
 {
-	public static IServiceCollection AddViews(this IServiceCollection services, AppStartupOptions startupOptions)
+	public static IServiceCollection AddViews(this IServiceCollection services, AppStartupOptions startupOptions, ILogStore logStore)
 	{
 		services.AddInfrastructure();
 		services.AddApplication();
 		services.AddViewModels();
 
-		LogStoreSink logStore = AppLogging.EnsureConfigured();
-		AppLocator.CurrentMutable.UseSerilogFullLogger(Log.Logger);
 		// 不传实例时容器释放走 Log.CloseAndFlush，与崩溃、关闭超时时的刷新合起来只释放一次
 		services.AddLogging(static logging => logging.AddSerilog(dispose: true));
-		services.TryAddSingleton<ILogStore>(logStore);
+		services.TryAddSingleton(logStore);
 
 		services.TryAddSingleton(startupOptions);
 		services.TryAddSingleton<ApplicationShell>();

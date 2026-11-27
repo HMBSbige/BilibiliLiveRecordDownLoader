@@ -1,13 +1,11 @@
-using BilibiliLiveRecordDownLoader.Application.Contracts.Tasks;
-
 namespace BilibiliLiveRecordDownLoader.Application.Contracts.Media;
 
 public interface IMediaToolAppService
 {
 	Task<string?> GetFFmpegVersionAsync(CancellationToken cancellationToken = default);
 
-	// 外层任务在加入队列后完成，内层任务在转封装结束后给出最终状态
-	Task<Task<BackgroundTaskSnapshot>> QueueRemuxAsync(RemuxInput input, CancellationToken cancellationToken = default);
+	// 加入任务队列后就完成，转封装的结果由任务列表给出
+	Task QueueRemuxAsync(RemuxInput input, CancellationToken cancellationToken = default);
 
 	Task QueueCutAsync(CutInput input, CancellationToken cancellationToken = default);
 

@@ -4,11 +4,15 @@ public static class AppBuilderExtensions
 {
 	public static AppBuilder UseBilibiliLiveRecordDownLoader(this AppBuilder builder, AppStartupOptions startupOptions)
 	{
-		AppLogging.EnsureConfigured();
+		LogStoreSink logStore = AppLogging.Configure();
 
 		return builder.UseReactiveUIWithMicrosoftDependencyResolver
 		(
-			services => services.AddViews(startupOptions),
+			services =>
+			{
+				AppLocator.CurrentMutable.UseSerilogFullLogger(Log.Logger);
+				services.AddViews(startupOptions, logStore);
+			},
 			withResolver: static provider =>
 			{
 				ArgumentNullException.ThrowIfNull(provider);

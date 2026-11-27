@@ -10,7 +10,12 @@ internal sealed class MediaToolAppService(IMediaProcessor mediaProcessor, IRecor
 		return mediaProcessor.GetFFmpegVersionAsync(cancellationToken);
 	}
 
-	public Task<Task<BackgroundTaskSnapshot>> QueueRemuxAsync(RemuxInput input, CancellationToken cancellationToken = default)
+	public Task QueueRemuxAsync(RemuxInput input, CancellationToken cancellationToken = default)
+	{
+		return EnqueueRemuxAsync(input, cancellationToken);
+	}
+
+	internal Task<Task<BackgroundTaskSnapshot>> EnqueueRemuxAsync(RemuxInput input, CancellationToken cancellationToken)
 	{
 		bool repair = input.Mode is RemuxMode.RepairFlv && Path.GetExtension(input.Source).Equals(".flv", StringComparison.OrdinalIgnoreCase);
 		return EnqueueRemuxAsync(new MediaRemuxRequest(input.Source, input.Destination, repair, null), input.DeleteSource, cancellationToken);

@@ -9,7 +9,7 @@ internal abstract class MediaToolAppServiceStub : IMediaToolAppService
 		throw new NotSupportedException();
 	}
 
-	public virtual Task<Task<BackgroundTaskSnapshot>> QueueRemuxAsync(RemuxInput input, CancellationToken cancellationToken = default)
+	public virtual Task QueueRemuxAsync(RemuxInput input, CancellationToken cancellationToken = default)
 	{
 		throw new NotSupportedException();
 	}

@@ -3,6 +3,7 @@ using BilibiliLiveRecordDownLoader.Domain.Accounts;
 using BilibiliLiveRecordDownLoader.ViewModels;
 using BilibiliLiveRecordDownLoader.ViewModels.Logs;
 using BilibiliLiveRecordDownLoader.ViewModels.Platform;
+using BilibiliLiveRecordDownLoader.Views;
 using Microsoft.Extensions.DependencyInjection;
 using ReactiveUI.Primitives.Signals;
 
@@ -17,6 +18,19 @@ public sealed class CompositionTest
 		await Assert.That(() =>
 		{
 			using ServiceProvider provider = CreateServices().BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+		}).ThrowsNothing();
+	}
+
+	// 只检查构造关系，不解析服务，测试里不会建出任何 Avalonia 对象
+	[Test]
+	public async Task EveryServiceRegisteredByTheViewsCanBeConstructedAsync()
+	{
+		ServiceCollection services = new();
+		services.AddViews(new AppStartupOptions(false), new LogStoreStub());
+
+		await Assert.That(() =>
+		{
+			using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 		}).ThrowsNothing();
 	}
 

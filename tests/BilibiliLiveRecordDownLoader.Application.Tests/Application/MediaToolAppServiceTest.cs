@@ -33,7 +33,7 @@ public sealed class MediaToolAppServiceTest
 		string destination = directory.Combine("out.mkv");
 		MediaToolAppService service = CreateService(directory, exitCode: 1);
 
-		BackgroundTaskSnapshot snapshot = await (await service.QueueRemuxAsync(new RemuxInput(source, destination, true, new RemuxMode.Plain()), cancellationToken)).WaitAsync(cancellationToken);
+		BackgroundTaskSnapshot snapshot = await (await service.EnqueueRemuxAsync(new RemuxInput(source, destination, true, new RemuxMode.Plain()), cancellationToken)).WaitAsync(cancellationToken);
 
 		using (Assert.Multiple())
 		{
@@ -54,7 +54,7 @@ public sealed class MediaToolAppServiceTest
 		string destination = directory.Combine("out.mkv");
 		MediaToolAppService service = CreateService(directory, exitCode: 0);
 
-		BackgroundTaskSnapshot snapshot = await (await service.QueueRemuxAsync(new RemuxInput(source, destination, deleteSource, new RemuxMode.Plain()), cancellationToken)).WaitAsync(cancellationToken);
+		BackgroundTaskSnapshot snapshot = await (await service.EnqueueRemuxAsync(new RemuxInput(source, destination, deleteSource, new RemuxMode.Plain()), cancellationToken)).WaitAsync(cancellationToken);
 
 		using (Assert.Multiple())
 		{
@@ -72,7 +72,7 @@ public sealed class MediaToolAppServiceTest
 		string destination = directory.Combine("out.mkv");
 		MediaToolAppService service = CreateService(directory, exitCode: 0);
 
-		BackgroundTaskSnapshot snapshot = await (await service.QueueRemuxAsync(new RemuxInput(source, destination, false, new RemuxMode.RepairFlv()), cancellationToken)).WaitAsync(cancellationToken);
+		BackgroundTaskSnapshot snapshot = await (await service.EnqueueRemuxAsync(new RemuxInput(source, destination, false, new RemuxMode.RepairFlv()), cancellationToken)).WaitAsync(cancellationToken);
 
 		using (Assert.Multiple())
 		{
@@ -91,7 +91,7 @@ public sealed class MediaToolAppServiceTest
 		string destination = directory.Combine("out.mp4");
 		MediaToolAppService service = CreateService(directory, exitCode: 0);
 
-		BackgroundTaskSnapshot snapshot = await (await service.QueueRemuxAsync(new RemuxInput(source, destination, true, new RemuxMode.RepairFlv()), cancellationToken)).WaitAsync(cancellationToken);
+		BackgroundTaskSnapshot snapshot = await (await service.EnqueueRemuxAsync(new RemuxInput(source, destination, true, new RemuxMode.RepairFlv()), cancellationToken)).WaitAsync(cancellationToken);
 
 		using (Assert.Multiple())
 		{
@@ -137,7 +137,7 @@ public sealed class MediaToolAppServiceTest
 		BackgroundTaskAppService tasks = CreateTasks();
 		MediaToolAppService service = CreateService(directory, exitCode: 0, tasks, waitsForQuit: true);
 
-		Task<BackgroundTaskSnapshot> completion = await service.QueueRemuxAsync(new RemuxInput(source, destination, true, new RemuxMode.Plain()), cancellationToken);
+		Task<BackgroundTaskSnapshot> completion = await service.EnqueueRemuxAsync(new RemuxInput(source, destination, true, new RemuxMode.Plain()), cancellationToken);
 		string output = await WaitForOutputPathAsync(directory, cancellationToken);
 		bool destinationExistedWhileWriting = File.Exists(destination);
 		bool outputExistedWhileWriting = File.Exists(output);
@@ -179,7 +179,7 @@ public sealed class MediaToolAppServiceTest
 
 		MediaToolAppService service = CreateService(directory, exitCode: 0);
 
-		BackgroundTaskSnapshot snapshot = await (await service.QueueRemuxAsync(new RemuxInput(source, destination, false, new RemuxMode.Plain()), cancellationToken)).WaitAsync(cancellationToken);
+		BackgroundTaskSnapshot snapshot = await (await service.EnqueueRemuxAsync(new RemuxInput(source, destination, false, new RemuxMode.Plain()), cancellationToken)).WaitAsync(cancellationToken);
 
 		using (Assert.Multiple())
 		{
@@ -201,7 +201,7 @@ public sealed class MediaToolAppServiceTest
 		string unrelated = CreateDirectory(directory, ".unrelated", TimeSpan.FromDays(2));
 		MediaToolAppService service = CreateService(directory, exitCode: 0);
 
-		BackgroundTaskSnapshot snapshot = await (await service.QueueRemuxAsync(new RemuxInput(source, destination, false, new RemuxMode.Plain()), cancellationToken)).WaitAsync(cancellationToken);
+		BackgroundTaskSnapshot snapshot = await (await service.EnqueueRemuxAsync(new RemuxInput(source, destination, false, new RemuxMode.Plain()), cancellationToken)).WaitAsync(cancellationToken);
 
 		using (Assert.Multiple())
 		{
@@ -229,7 +229,7 @@ public sealed class MediaToolAppServiceTest
 		string destination = WriteFile(directory, "out.mp4", "old"u8.ToArray());
 		MediaToolAppService service = CreateService(directory, exitCode: 1);
 
-		BackgroundTaskSnapshot snapshot = await (await service.QueueRemuxAsync(new RemuxInput(source, destination, true, new RemuxMode.Plain()), cancellationToken)).WaitAsync(cancellationToken);
+		BackgroundTaskSnapshot snapshot = await (await service.EnqueueRemuxAsync(new RemuxInput(source, destination, true, new RemuxMode.Plain()), cancellationToken)).WaitAsync(cancellationToken);
 
 		using (Assert.Multiple())
 		{
@@ -270,7 +270,7 @@ public sealed class MediaToolAppServiceTest
 		string destination = directory.Combine("out.mp4");
 		MediaToolAppService service = CreateService(directory, exitCode: 0);
 
-		BackgroundTaskSnapshot snapshot = await (await service.QueueRemuxAsync(new RemuxInput(source, destination, false, new RemuxMode.RepairFlv()), cancellationToken)).WaitAsync(cancellationToken);
+		BackgroundTaskSnapshot snapshot = await (await service.EnqueueRemuxAsync(new RemuxInput(source, destination, false, new RemuxMode.RepairFlv()), cancellationToken)).WaitAsync(cancellationToken);
 
 		using (Assert.Multiple())
 		{

@@ -1,5 +1,6 @@
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.ViewModels.Logs;
+using System.Globalization;
 using System.Windows.Input;
 using LogLevel = Microsoft.Extensions.Logging.LogLevel;
 
@@ -107,6 +108,27 @@ public sealed class LogViewModelTest
 	private static long[] Matching(FakeLogStore store, LogViewModel viewModel)
 	{
 		return [.. store.GetEntries().Where(viewModel.CreatePredicate()).Select(static entry => entry.Sequence)];
+	}
+
+	[Test]
+	public async Task CopiedLinesKeepTheGivenOrderAndUseTheCurrentCultureAsync()
+	{
+		CultureInfo original = CultureInfo.CurrentCulture;
+		CultureInfo culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+		culture.DateTimeFormat.TimeSeparator = ".";
+		CultureInfo.CurrentCulture = culture;
+
+		try
+		{
+			DateTimeOffset timestamp = new(2026, 1, 2, 3, 4, 5, 678, TimeSpan.FromHours(8));
+			LogEntry[] entries = [new(2, timestamp.AddSeconds(1), LogLevel.Warning, 42, "第二条"), new(1, timestamp, LogLevel.Information, null, "first")];
+
+			await Assert.That(LogViewModel.FormatForCopy(entries)).IsEqualTo($"2026-01-02 03.04.06.678 [Warning] [42] 第二条{Environment.NewLine}2026-01-02 03.04.05.678 [Information] [] first");
+		}
+		finally
+		{
+			CultureInfo.CurrentCulture = original;
+		}
 	}
 
 	private static void AddEntries(FakeLogStore store, int start, int count)

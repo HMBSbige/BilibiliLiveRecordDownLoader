@@ -69,6 +69,11 @@ public sealed partial class LogViewModel : ViewModelBase
 	[Reactive]
 	public partial bool HasVisibleEntries { get; private set; }
 
+	public static string FormatForCopy(IEnumerable<LogEntry> entries)
+	{
+		return string.Join(Environment.NewLine, entries.Select(static entry => string.Create(CultureInfo.CurrentCulture, $"{entry.Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{entry.Level}] [{entry.RoomId}] {entry.Message}")));
+	}
+
 	internal void StartMonitoring()
 	{
 		PollChanges(() => _logStore.Version, Refresh, RefreshInterval);

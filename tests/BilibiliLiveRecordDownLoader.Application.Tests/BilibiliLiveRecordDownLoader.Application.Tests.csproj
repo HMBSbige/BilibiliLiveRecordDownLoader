@@ -13,6 +13,7 @@
     <ProjectReference Include="..\..\src\BilibiliLiveRecordDownLoader.Application\BilibiliLiveRecordDownLoader.Application.csproj" />
     <ProjectReference Include="..\..\src\BilibiliLiveRecordDownLoader.Infrastructure\BilibiliLiveRecordDownLoader.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\BilibiliLiveRecordDownLoader.ViewModels\BilibiliLiveRecordDownLoader.ViewModels.csproj" />
+    <ProjectReference Include="..\..\src\BilibiliLiveRecordDownLoader.Views\BilibiliLiveRecordDownLoader.Views.csproj" />
   </ItemGroup>
 
 </Project>

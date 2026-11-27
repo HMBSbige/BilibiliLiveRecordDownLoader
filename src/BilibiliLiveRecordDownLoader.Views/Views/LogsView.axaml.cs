@@ -92,13 +92,11 @@ public partial class LogsView : UserControl
 		}
 
 		// 选中的索引按升序排列，正是显示顺序
-		IEnumerable<string> lines = indexes
-			.Select(index => entries[index])
-			.Select(static entry => string.Create(CultureInfo.CurrentCulture, $"{entry.Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{entry.Level}] [{entry.RoomId}] {entry.Message}"));
+		IEnumerable<LogEntry> selected = indexes.Select(index => entries[index]);
 
 		try
 		{
-			await clipboard.SetTextAsync(string.Join(Environment.NewLine, lines));
+			await clipboard.SetTextAsync(LogViewModel.FormatForCopy(selected));
 		}
 		catch (Exception exception)
 		{

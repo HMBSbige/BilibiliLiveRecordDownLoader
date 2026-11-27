@@ -5,14 +5,7 @@ internal static class AppLogging
 {
 	private const string OutputTemplate = $"[{{Timestamp:O}}] [{{Level:u3}}] [{{{LogProperties.RoomId}}}] {{Message:lj}}{{NewLine}}{{Exception}}";
 
-	private static LogStoreSink? _store;
-
-	public static LogStoreSink EnsureConfigured()
-	{
-		return _store ??= Configure();
-	}
-
-	private static LogStoreSink Configure()
+	public static LogStoreSink Configure()
 	{
 #if DEBUG
 		SelfLog.Enable(static message => Debug.Print(message));
