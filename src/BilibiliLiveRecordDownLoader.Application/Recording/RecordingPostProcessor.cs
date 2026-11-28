@@ -102,7 +102,6 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 	}
 
 	// 返回失败原因；转封装任务自身的失败已由任务队列记录
-	// fMP4 总是原地转成普通 MP4，不需要 FFmpeg，转换和删除原文件的设置只管 FLV 和 TS
 	private async Task<string?> ProcessCoreAsync(string path, RecordingProfile profile, DanmakuSegment? danmaku, DanmakuProfile danmakuProfile)
 	{
 		try
@@ -112,56 +111,60 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 				return null;
 			}
 
-			string stem = RecordingFileLayout.GetStem(path);
-
-			if (!RecordingRetention.IsWorthKeeping(length))
+			switch (PostProcessPlan.Create(path, length, profile, danmakuProfile))
 			{
-				if (fileSystem.TryDeleteFile(path, logger))
-				{
-					fileSystem.TryDeleteFile(stem + RecordingFileLayout.DanmakuExtension, logger);
-					fileSystem.TryDeleteFile(stem + RecordingFileLayout.SubtitleExtension, logger);
-				}
+				case PostProcessPlan.Discard { Companions: var companions }:
+					if (fileSystem.TryDeleteFile(path, logger))
+					{
+						foreach (string companion in companions)
+						{
+							fileSystem.TryDeleteFile(companion, logger);
+						}
+					}
 
-				return null;
+					return null;
+				case PostProcessPlan.Keep plan:
+					return await ProcessKeptAsync(path, plan, danmaku);
+				default:
+					throw new UnreachableException();
 			}
-
-			bool isFmp4 = RecordingFileLayout.IsFmp4Recording(path);
-			string? destination = isFmp4 || profile.ConvertToMp4 ? RecordingFileLayout.GetMp4ConversionPath(path) : null;
-			bool writeChapters = danmakuProfile.WriteChapters && destination is not null;
-			IReadOnlyList<RecordingChapter>? chapters = null;
-
-			if (danmaku is { } segment && (danmakuProfile.GenerateSubtitle || writeChapters) && await ReadDanmakuAsync(segment.Path) is { } records)
-			{
-				if (danmakuProfile.GenerateSubtitle)
-				{
-					await WriteSubtitleAsync(stem + RecordingFileLayout.SubtitleExtension, records, segment.Resolution, danmakuProfile.ShowPaidMessagesInSubtitle);
-				}
-
-				if (writeChapters)
-				{
-					string liveTitle = records.Source is DanmakuFileSource.Native { Header.Title: { Length: > 0 } title } ? title : Path.GetFileNameWithoutExtension(stem);
-					chapters = BuildChapters(liveTitle, records, segment.Duration);
-				}
-			}
-
-			if (isFmp4 && destination is not null)
-			{
-				return await ConvertInPlaceAsync(path, destination, chapters ?? []);
-			}
-
-			if (destination is null)
-			{
-				return null;
-			}
-
-			Task<BackgroundTaskSnapshot> remux = await remuxQueue.QueueRemuxAsync(path, destination, profile.DeleteAfterConvert, chapters);
-			return await remux is { Status: BackgroundTaskStatus.Failed } failed ? failed.Failure?.DisplayText ?? string.Empty : null;
 		}
 		catch (Exception exception)
 		{
 			LogPostProcessFailed(logger, exception, path);
 			return exception.Message;
 		}
+	}
+
+	private async Task<string?> ProcessKeptAsync(string path, PostProcessPlan.Keep plan, DanmakuSegment? danmaku)
+	{
+		IReadOnlyList<RecordingChapter>? chapters = null;
+
+		if (danmaku is { } segment && plan.NeedsDanmaku && await ReadDanmakuAsync(segment.Path) is { } records)
+		{
+			if (plan.SubtitlePath is { } subtitlePath)
+			{
+				await WriteSubtitleAsync(subtitlePath, records, segment.Resolution, plan.ShowPaidMessagesInSubtitle);
+			}
+
+			if (plan.WriteChapters)
+			{
+				chapters = BuildChapters(plan.GetLiveTitle(records.Source), records, segment.Duration);
+			}
+		}
+
+		return plan.Conversion switch
+		{
+			RecordingConversion.None => null,
+			RecordingConversion.InPlace { Destination: var destination } => await ConvertInPlaceAsync(path, destination, chapters ?? []),
+			RecordingConversion.Remux { Destination: var destination, DeleteSource: var deleteSource } => await RemuxAsync(path, destination, deleteSource, chapters)
+		};
+	}
+
+	private async Task<string?> RemuxAsync(string path, string destination, bool deleteSource, IReadOnlyList<RecordingChapter>? chapters)
+	{
+		Task<BackgroundTaskSnapshot> remux = await remuxQueue.QueueRemuxAsync(path, destination, deleteSource, chapters);
+		return await remux is { Status: BackgroundTaskStatus.Failed } failed ? failed.Failure?.DisplayText ?? string.Empty : null;
 	}
 
 	private async Task<DanmakuFile?> ReadDanmakuAsync(string path)
