@@ -11,7 +11,7 @@ public sealed record BackgroundTaskSnapshot
 	BackgroundTaskStatus Status,
 	double? Progress,
 	double? Speed,
-	string? Message
+	BackgroundTaskFailure? Failure
 )
 {
 	public bool IsActive => Status is BackgroundTaskStatus.Queued or BackgroundTaskStatus.Running;

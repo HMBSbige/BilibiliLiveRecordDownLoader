@@ -1,5 +1,6 @@
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+using BilibiliLiveRecordDownLoader.Domain.Shared.Media;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 
@@ -204,6 +205,24 @@ public sealed class BackgroundTaskAppServiceTest
 		await service.Enqueue(BackgroundTaskKind.Cut, "live.flv", "q", (_, _) => Task.FromException(failure)).WaitAsync(WaitTimeout);
 
 		await Assert.That(logger.Entries).IsEquivalentTo([(LogLevel.Error, $"Task {AppLanguage.Current.TaskCut.ToString("live.flv")} failed", (Exception?)failure)], CollectionOrdering.Matching);
+	}
+
+	// 异常带着媒体失败的原因时保留原因，任务列表才能在切换语言后重新生成文本
+	public static IEnumerable<Func<(Exception Failure, BackgroundTaskFailure Expected)>> FailureCases()
+	{
+		yield return static () => (new IOException("disk full"), new BackgroundTaskFailure.Other("disk full"));
+		yield return static () => (new InvalidDataException("not flv").WithMediaFailure(new MediaFailure.NotFlvFile("live.flv")), new BackgroundTaskFailure.Media(new MediaFailure.NotFlvFile("live.flv")));
+	}
+
+	[Test]
+	[MethodDataSource(nameof(FailureCases))]
+	public async Task FailedTaskKeepsTheReasonOfItsExceptionAsync(Exception failure, BackgroundTaskFailure expected)
+	{
+		BackgroundTaskAppService service = CreateService();
+
+		BackgroundTaskSnapshot snapshot = await service.Enqueue(BackgroundTaskKind.Remux, "live.flv", "q", (_, _) => Task.FromException(failure)).WaitAsync(WaitTimeout);
+
+		await Assert.That((snapshot.Status, snapshot.Failure)).IsEqualTo((BackgroundTaskStatus.Failed, expected));
 	}
 
 	[Test]

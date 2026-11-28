@@ -17,6 +17,8 @@ public closed record RoomProblem
 	// 请求被哔哩哔哩拦截
 	public sealed record RateLimited : RoomProblem;
 
+	public sealed record RequestTimedOut : RoomProblem;
+
 	// Message 是异常消息原文，抛出时就定下了语言
 	public sealed record Other(string Message) : RoomProblem;
 }

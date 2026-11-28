@@ -161,7 +161,7 @@ internal sealed partial class BackgroundTaskAppService(TimeProvider timeProvider
 		}
 		catch (Exception exception)
 		{
-			result = Update(entry, BackgroundTaskStatus.Failed, message: exception.Message);
+			result = Update(entry, BackgroundTaskStatus.Failed, failure: exception.GetMediaFailure() is { } media ? new BackgroundTaskFailure.Media(media) : new BackgroundTaskFailure.Other(exception.Message));
 			LogTaskFailed(logger, exception, BackgroundTaskTitle.Format(result.Kind, result.FileName));
 		}
 		finally
@@ -173,13 +173,13 @@ internal sealed partial class BackgroundTaskAppService(TimeProvider timeProvider
 	}
 
 	// 速度只在运行中有意义，不保留旧值
-	private BackgroundTaskSnapshot Update(TaskEntry entry, BackgroundTaskStatus status, double? progress = null, double? speed = null, string? message = null)
+	private BackgroundTaskSnapshot Update(TaskEntry entry, BackgroundTaskStatus status, double? progress = null, double? speed = null, BackgroundTaskFailure? failure = null)
 	{
 		BackgroundTaskSnapshot snapshot;
 
 		lock (_lock)
 		{
-			snapshot = entry.Snapshot with { Status = status, Progress = progress ?? entry.Snapshot.Progress, Speed = speed, Message = message ?? entry.Snapshot.Message };
+			snapshot = entry.Snapshot with { Status = status, Progress = progress ?? entry.Snapshot.Progress, Speed = speed, Failure = failure ?? entry.Snapshot.Failure };
 			entry.Snapshot = snapshot;
 		}
 

@@ -1,3 +1,4 @@
+using BilibiliLiveRecordDownLoader.Domain.Shared.Media;
 using MediaToolkit.FFmpeg;
 using MediaToolkit.Flv;
 using MediaChapter = MediaToolkit.MediaChapter;
@@ -40,13 +41,13 @@ internal sealed partial class FFmpegTranscoder(FFmpegRunner runner, Func<string,
 			{ VideoPath: { } video, AudioPath: { } audio } => FFmpegArguments.Merge(video, audio, output, extracted.VideoFrameRate),
 			{ VideoPath: { } video } => FFmpegArguments.Remux(video, output, extracted.VideoFrameRate),
 			{ AudioPath: { } audio } => FFmpegArguments.Remux(audio, output),
-			{ VideoPath: null, AudioPath: null } => throw new InvalidDataException(AppLanguage.Current.FlvNoSupportedTracks.ToString(Path.GetFileName(source)))
+			{ VideoPath: null, AudioPath: null } => throw Fail(new MediaFailure.FlvNoSupportedTracks(Path.GetFileName(source)), static message => new InvalidDataException(message))
 		};
 
 		await runner.RunAsync(arguments, progress.CreateFFmpegProgress(start: 0.5, weight: 0.5), cancellationToken);
 	}
 
-	// MediaToolkit 的异常文案是英文，任务列表直接显示异常消息
+	// MediaToolkit 的异常文案是英文，任务列表显示的是这里换上的原因
 	private static async Task<FlvExtractResult> ExtractFlvAsync(string source, string outputDirectory, IProgress<double> progress, CancellationToken cancellationToken)
 	{
 		try
@@ -55,11 +56,11 @@ internal sealed partial class FFmpegTranscoder(FFmpegRunner runner, Func<string,
 		}
 		catch (InvalidDataException exception)
 		{
-			throw new InvalidDataException(AppLanguage.Current.NotFlvFile.ToString(Path.GetFileName(source)), exception);
+			throw Fail(new MediaFailure.NotFlvFile(Path.GetFileName(source)), message => new InvalidDataException(message, exception));
 		}
 		catch (NotSupportedException exception)
 		{
-			throw new NotSupportedException(AppLanguage.Current.FlvRepairUnsupportedCodec.ToString(Path.GetFileName(source)), exception);
+			throw Fail(new MediaFailure.FlvRepairUnsupportedCodec(Path.GetFileName(source)), message => new NotSupportedException(message, exception));
 		}
 	}
 
@@ -111,12 +112,18 @@ internal sealed partial class FFmpegTranscoder(FFmpegRunner runner, Func<string,
 		}
 		catch (FFmpegException exception)
 		{
-			throw new InvalidOperationException(AppLanguage.Current.FFmpegFailed.ToString(exception.ExitCode.ToString(AppLanguage.FormatCulture), exception.LastMessage ?? string.Empty), exception);
+			throw Fail(new MediaFailure.FFmpegFailed(exception.ExitCode, exception.LastMessage ?? string.Empty), message => new InvalidOperationException(message, exception));
 		}
 		finally
 		{
 			TryDeleteDirectory(workDirectory);
 		}
+	}
+
+	// 异常的类型和消息照旧；任务列表按附带的原因在显示时生成文本
+	private static TException Fail<TException>(MediaFailure failure, Func<string, TException> create) where TException : Exception
+	{
+		return create(failure.DisplayText).WithMediaFailure(failure);
 	}
 
 	// 放在目标所在目录，改名不跨卷；名字带点只在 Unix 上算隐藏，Windows 上要另设属性

@@ -3,6 +3,7 @@ using BilibiliLiveRecordDownLoader.Application.Contracts.Media;
 using BilibiliLiveRecordDownLoader.Application.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+using BilibiliLiveRecordDownLoader.Domain.Shared.Media;
 using Microsoft.Extensions.DependencyInjection;
 using System.Collections.Concurrent;
 
@@ -328,11 +329,13 @@ public sealed class DanmakuAppServiceTest
 	public async Task HighlightWithoutFFmpegIsReportedToTheUserAsync(CancellationToken cancellationToken)
 	{
 		using TestDirectory directory = new();
-		await using ServiceProvider services = CreateServices(new CutRecorder { Failure = new InvalidOperationException(AppLanguage.Current.FFmpegNotFound) });
+		await using ServiceProvider services = CreateServices(new CutRecorder { Failure = new FFmpegNotFoundException(AppLanguage.Current.FFmpegNotFound) });
 		string path = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10)], cancellationToken);
 		await File.WriteAllBytesAsync(directory.Combine("20260102_030405.flv"), [1], cancellationToken);
 
-		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().QueueHighlightExportAsync(path, Highlight, cancellationToken)).WithMessage(AppLanguage.Current.FFmpegNotFound);
+		MediaFailureException? exception = await Assert.ThrowsExactlyAsync<MediaFailureException>(() => services.GetRequiredService<IDanmakuAppService>().QueueHighlightExportAsync(path, Highlight, cancellationToken)).WithMessage(AppLanguage.Current.FFmpegNotFound);
+
+		await Assert.That(exception?.Failure).IsEqualTo(new MediaFailure.FFmpegNotFound());
 	}
 
 	[Test]

@@ -38,6 +38,7 @@ public sealed class RoomProblemDisplayTest
 		yield return new(static () => (new RoomProblem.WriteFailed(new RecordingWriteFailure.DrainTimedOut(TimeSpan.FromSeconds(1.5))), AppLanguage.Current.RecordingWriteDrainTimedOut.ToString(TimeSpan.FromSeconds(1.5).TotalSeconds.ToString("0.#", AppLanguage.FormatCulture))), DisplayName: "buffered data not written in time");
 		yield return new(static () => (new RoomProblem.WriteFailed(new RecordingWriteFailure.StalledOnStop(64)), AppLanguage.Current.RecordingWriteStalledOnStop.ToString(64.ToString(AppLanguage.FormatCulture))), DisplayName: "data waiting for the disk when stopped");
 		yield return new(static () => (new RoomProblem.RateLimited(), AppLanguage.Current.RequestRateLimited), DisplayName: "rate limited");
+		yield return new(static () => (new RoomProblem.RequestTimedOut(), AppLanguage.Current.RequestTimedOut), DisplayName: "request timed out");
 		yield return new(static () => (new RoomProblem.Other("请求超时"), "请求超时"), DisplayName: "exception message");
 	}
 

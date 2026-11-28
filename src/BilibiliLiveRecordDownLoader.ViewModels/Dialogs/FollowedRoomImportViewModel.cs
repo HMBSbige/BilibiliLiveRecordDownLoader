@@ -9,6 +9,8 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 	private readonly List<FollowedRoomItemViewModel> _rooms = [];
 	private bool? _areAllVisibleSelected = false;
 	private bool _isSelectingVisible;
+	// 切换语言时据此重新生成 ErrorMessage
+	private (string RoomName, RoomLookupFailure Failure)[] _importFailures = [];
 
 	public FollowedRoomImportViewModel(IRoomAppService roomAppService, INotificationService notifications, Action showLogin)
 	{
@@ -138,30 +140,30 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 			return;
 		}
 
-		ErrorMessage = null;
+		ShowError(null);
 		IsBusy = true;
 
 		try
 		{
 			RoomSettingsDto settings = _defaults with { IsRecordingEnabled = IsRecordingEnabled, IsDanmakuEnabled = IsDanmakuEnabled, IsNotificationEnabled = IsNotificationEnabled };
 			IReadOnlyList<RoomAddResult> results = await _roomAppService.AddRangeAsync([.. selected.Select(room => settings with { RoomId = room.RoomId })], cancellationToken);
-			List<string> failures = [];
+			List<(string RoomName, RoomLookupFailure Failure)> failures = [];
 
 			foreach ((FollowedRoomItemViewModel room, RoomAddResult result) in selected.Zip(results))
 			{
-				string? error = result switch
+				RoomLookupFailure? failure = result switch
 				{
 					RoomAddResult.Added or RoomAddResult.Skipped => null,
-					RoomAddResult.Failed failed => failed.Error
+					RoomAddResult.Failed failed => failed.Failure
 				};
 
-				if (error is null)
+				if (failure is null)
 				{
 					room.MarkAdded();
 				}
 				else
 				{
-					failures.Add(AppLanguage.Current.NamedReason.ToString(room.DisplayName, error));
+					failures.Add((room.DisplayName, failure));
 				}
 			}
 
@@ -178,12 +180,13 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 				return;
 			}
 
-			ErrorMessage = string.Join(Environment.NewLine, [AppLanguage.Current.RoomsImportFailed.ToString(failures.Count.ToString(CultureInfo.CurrentCulture)), .. failures]);
+			_importFailures = [.. failures];
+			UpdateImportError();
 			UpdateSelection();
 		}
 		catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 		{
-			ErrorMessage = exception.Message;
+			ShowError(exception.Message);
 		}
 		finally
 		{
@@ -195,7 +198,7 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 	{
 		ClearRooms();
 		LoadError = null;
-		ErrorMessage = null;
+		ShowError(null);
 		State = FollowedRoomLoadState.Loading;
 		UpdateTexts();
 
@@ -264,6 +267,7 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 
 	private void UpdateTexts()
 	{
+		UpdateImportError();
 		HasRooms = _rooms.Count > 0;
 		HasVisibleRooms = VisibleRooms.Count > 0;
 		IsLoading = State is FollowedRoomLoadState.Loading;
@@ -278,6 +282,22 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 		};
 
 		UpdateSelection();
+	}
+
+	private void ShowError(string? message)
+	{
+		_importFailures = [];
+		ErrorMessage = message;
+	}
+
+	private void UpdateImportError()
+	{
+		if (_importFailures.Length is 0)
+		{
+			return;
+		}
+
+		ErrorMessage = string.Join(Environment.NewLine, [AppLanguage.Current.RoomsImportFailed.ToString(_importFailures.Length.ToString(CultureInfo.CurrentCulture)), .. _importFailures.Select(static failure => AppLanguage.Current.NamedReason.ToString(failure.RoomName, failure.Failure.DisplayText))]);
 	}
 
 	private void UpdateSelection()

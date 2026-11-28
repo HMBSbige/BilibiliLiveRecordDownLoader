@@ -1,24 +1,30 @@
 namespace BilibiliLiveRecordDownLoader.Application.Common;
 
+// 流的读取失败归在 EndpointFailure，到这里的超时都是平台接口的请求超时，消息就是 RequestTimedOut
 internal static class LivePlatformErrors
 {
-	public static string Describe(Exception exception)
+	public static RoomLookupFailure ToLookupFailure(Exception exception)
 	{
-		return IsBlocked(exception) ? AppLanguage.Current.RequestRateLimited : exception.Message;
+		return exception switch
+		{
+			LivePlatformException { Error: LivePlatformError.Blocked } => new RoomLookupFailure.RateLimited(),
+			TimeoutException => new RoomLookupFailure.RequestTimedOut(),
+			_ => new RoomLookupFailure.Other(exception.Message)
+		};
 	}
 
-	public static string Describe(Exception exception, long roomId)
+	public static RoomLookupFailure ToLookupFailure(Exception exception, long roomId)
 	{
-		return exception is LivePlatformException { Error: LivePlatformError.RoomNotFound } ? AppLanguage.Current.RoomNotFound.ToString(roomId.ToString(AppLanguage.FormatCulture)) : Describe(exception);
+		return exception is LivePlatformException { Error: LivePlatformError.RoomNotFound } ? new RoomLookupFailure.RoomNotFound(roomId) : ToLookupFailure(exception);
 	}
 
 	public static RoomProblem ToProblem(Exception exception)
 	{
-		return IsBlocked(exception) ? new RoomProblem.RateLimited() : new RoomProblem.Other(exception.Message);
-	}
-
-	private static bool IsBlocked(Exception exception)
-	{
-		return exception is LivePlatformException { Error: LivePlatformError.Blocked };
+		return exception switch
+		{
+			LivePlatformException { Error: LivePlatformError.Blocked } => new RoomProblem.RateLimited(),
+			TimeoutException => new RoomProblem.RequestTimedOut(),
+			_ => new RoomProblem.Other(exception.Message)
+		};
 	}
 }

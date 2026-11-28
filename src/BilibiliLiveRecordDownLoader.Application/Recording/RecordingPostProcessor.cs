@@ -155,7 +155,7 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 			}
 
 			Task<BackgroundTaskSnapshot> remux = await remuxQueue.QueueRemuxAsync(path, destination, profile.DeleteAfterConvert, chapters);
-			return await remux is { Status: BackgroundTaskStatus.Failed } failed ? failed.Message ?? string.Empty : null;
+			return await remux is { Status: BackgroundTaskStatus.Failed } failed ? failed.Failure?.DisplayText ?? string.Empty : null;
 		}
 		catch (Exception exception)
 		{

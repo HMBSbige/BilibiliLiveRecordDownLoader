@@ -13,6 +13,6 @@ internal sealed class FFmpegProvider(IAppConfigManager configManager)
 
 	public async ValueTask<FFmpegRunner> GetRequiredRunnerAsync(CancellationToken cancellationToken = default)
 	{
-		return await GetRunnerAsync(cancellationToken) ?? throw new InvalidOperationException(AppLanguage.Current.FFmpegNotFound);
+		return await GetRunnerAsync(cancellationToken) ?? throw new FFmpegNotFoundException(AppLanguage.Current.FFmpegNotFound);
 	}
 }

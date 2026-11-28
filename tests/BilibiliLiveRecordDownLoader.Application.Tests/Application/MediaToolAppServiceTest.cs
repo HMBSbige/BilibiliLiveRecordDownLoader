@@ -2,6 +2,7 @@ using BilibiliLiveRecordDownLoader.Application.Contracts.Media;
 using BilibiliLiveRecordDownLoader.Application.Media;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+using BilibiliLiveRecordDownLoader.Domain.Shared.Media;
 using BilibiliLiveRecordDownLoader.Infrastructure.Media;
 using BilibiliLiveRecordDownLoader.Infrastructure.Storage;
 using MediaToolkit;
@@ -38,7 +39,8 @@ public sealed class MediaToolAppServiceTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(snapshot.Status).IsEqualTo(BackgroundTaskStatus.Failed);
-			await Assert.That(snapshot.Message).IsEqualTo(AppLanguage.Current.FFmpegFailed.ToString(1, FailureReason));
+			await Assert.That(snapshot.Failure).IsEqualTo(new BackgroundTaskFailure.Media(new MediaFailure.FFmpegFailed(1, FailureReason)));
+			await Assert.That(snapshot.Failure?.DisplayText).IsEqualTo(AppLanguage.Current.FFmpegFailed.ToString(1, FailureReason));
 			await Assert.That(File.Exists(destination)).IsFalse();
 			await Assert.That(File.Exists(source)).IsTrue();
 		}
@@ -96,7 +98,8 @@ public sealed class MediaToolAppServiceTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(snapshot.Status).IsEqualTo(BackgroundTaskStatus.Failed);
-			await Assert.That(snapshot.Message).IsEqualTo(expectedMessage("live.flv"));
+			await Assert.That(snapshot.Failure).IsTypeOf<BackgroundTaskFailure.Media>();
+			await Assert.That(snapshot.Failure?.DisplayText).IsEqualTo(expectedMessage("live.flv"));
 			await Assert.That(File.Exists(source)).IsTrue();
 			await Assert.That(File.Exists(destination)).IsFalse();
 			await Assert.That(Directory.EnumerateDirectories(directory.Root)).IsEmpty();
@@ -136,6 +139,17 @@ public sealed class MediaToolAppServiceTest
 		MediaToolAppService service = CreateService(directory, exitCode: 0);
 
 		await Assert.That(() => service.QueueRemuxAsync(new RemuxInput(source, directory.Combine("out.mp4"), false, new RemuxMode.Plain()), cancellationToken)).ThrowsExactly<UserFriendlyException>().WithMessage(AppLanguage.Current.FileNotFound.ToString(source));
+	}
+
+	[Test]
+	public async Task MissingFFmpegIsReportedWithItsOwnExceptionAsync(CancellationToken cancellationToken)
+	{
+		using TestDirectory directory = new();
+		string source = WriteFile(directory, "in.flv", "source"u8.ToArray());
+		AppConfig config = AppConfig.CreateDefault() with { FFmpegPath = directory.Combine(Path.Combine("missing", "ffmpeg")) };
+		MediaToolAppService service = new(new FFmpegMediaProcessor(new FakeConfigManager(config), NullLogger<FFmpegMediaProcessor>.Instance), new RecordingFileSystem(), CreateTasks(), NullLogger<MediaToolAppService>.Instance);
+
+		await Assert.That(() => service.QueueRemuxAsync(new RemuxInput(source, directory.Combine("out.mp4"), false, new RemuxMode.Plain()), cancellationToken)).ThrowsExactly<FFmpegNotFoundException>().WithMessage(AppLanguage.Current.FFmpegNotFound);
 	}
 
 	[Test]

@@ -4,6 +4,7 @@ using BilibiliLiveRecordDownLoader.Application.Recording;
 using BilibiliLiveRecordDownLoader.Application.Tests.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+using BilibiliLiveRecordDownLoader.Domain.Shared.Media;
 using BilibiliLiveRecordDownLoader.Infrastructure.Danmaku;
 using BilibiliLiveRecordDownLoader.Infrastructure.Danmaku.Subtitles;
 using BilibiliLiveRecordDownLoader.Infrastructure.Media;
@@ -70,7 +71,7 @@ public sealed class RecordingPostProcessorTest
 		string path = CreateRecording(directory, RecordingRetention.MinimumLength);
 		RecordingNotifications notifications = new();
 
-		await Create(new QueuedRemuxes(BackgroundTaskStatus.Failed, "Invalid data found"), notifications).ProcessAsync(path, CreateProfile(directory), Streamer, null, NoDanmaku);
+		await Create(new QueuedRemuxes(BackgroundTaskStatus.Failed, new BackgroundTaskFailure.Other("Invalid data found")), notifications).ProcessAsync(path, CreateProfile(directory), Streamer, null, NoDanmaku);
 
 		ShownNotification shown = await Assert.That(notifications.Shown).HasSingleItem();
 
@@ -80,6 +81,19 @@ public sealed class RecordingPostProcessorTest
 			await Assert.That(shown.Message).Contains(Path.GetFileName(path)).And.Contains("Invalid data found");
 			await Assert.That(shown.Type).IsEqualTo(AppNotificationType.Error);
 		}
+	}
+
+	[Test]
+	public async Task FailedConversionIsNotifiedWithTheTextOfItsReasonAsync()
+	{
+		using TestDirectory directory = new();
+		string path = CreateRecording(directory, RecordingRetention.MinimumLength);
+		RecordingNotifications notifications = new();
+
+		await Create(new QueuedRemuxes(BackgroundTaskStatus.Failed, new BackgroundTaskFailure.Media(new MediaFailure.FFmpegFailed(1, "muxer failed"))), notifications).ProcessAsync(path, CreateProfile(directory), Streamer, null, NoDanmaku);
+
+		ShownNotification shown = await Assert.That(notifications.Shown).HasSingleItem();
+		await Assert.That(shown.Message).IsEqualTo(AppLanguage.Current.PostProcessFailedMessage.ToString(Path.GetFileName(path), AppLanguage.Current.FFmpegFailed.ToString(1.ToString(AppLanguage.FormatCulture), "muxer failed")));
 	}
 
 	[Test]
@@ -105,7 +119,7 @@ public sealed class RecordingPostProcessorTest
 		RecordingNotifications notifications = new();
 		AppConfig config = AppConfig.CreateDefault() with { NotifyOnRecordingError = notifyOnRecordingError };
 
-		await Create(new QueuedRemuxes(status, "boom"), notifications, config).ProcessAsync(path, CreateProfile(directory), Streamer, null, NoDanmaku);
+		await Create(new QueuedRemuxes(status, new BackgroundTaskFailure.Other("boom")), notifications, config).ProcessAsync(path, CreateProfile(directory), Streamer, null, NoDanmaku);
 
 		await Assert.That(notifications.Shown).IsEmpty();
 	}
@@ -351,9 +365,9 @@ public sealed class RecordingPostProcessorTest
 	{
 		private readonly Func<string, string, Task<Task<BackgroundTaskSnapshot>>> _queue;
 
-		public QueuedRemuxes(BackgroundTaskStatus status, string? message = null)
+		public QueuedRemuxes(BackgroundTaskStatus status, BackgroundTaskFailure? failure = null)
 		{
-			_queue = (source, destination) => Task.FromResult(Task.FromResult(new BackgroundTaskSnapshot(Guid.NewGuid(), BackgroundTaskKind.Remux, Path.GetFileName(source), source, destination, status, null, null, message)));
+			_queue = (source, destination) => Task.FromResult(Task.FromResult(new BackgroundTaskSnapshot(Guid.NewGuid(), BackgroundTaskKind.Remux, Path.GetFileName(source), source, destination, status, null, null, failure)));
 		}
 
 		public QueuedRemuxes(Exception exception)

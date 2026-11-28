@@ -144,6 +144,7 @@ public sealed partial class RoomItemViewModel : ViewModelBase
 			RoomProblem.StreamsUnavailable unavailable => AppLanguage.Current.RecordingStreamsUnavailable.ToString(Describe(unavailable.Last)),
 			RoomProblem.WriteFailed writeFailed => writeFailed.Failure.DisplayText,
 			RoomProblem.RateLimited => AppLanguage.Current.RequestRateLimited,
+			RoomProblem.RequestTimedOut => AppLanguage.Current.RequestTimedOut,
 			RoomProblem.Other other => other.Message
 		};
 	}

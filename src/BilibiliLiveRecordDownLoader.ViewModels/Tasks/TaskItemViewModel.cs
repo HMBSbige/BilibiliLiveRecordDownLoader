@@ -38,6 +38,7 @@ public sealed partial class TaskItemViewModel : ReactiveObject
 	[Reactive]
 	public partial string? Details { get; private set; }
 
+	// 切换语言后由 Apply 重新生成
 	[Reactive]
 	public partial string? Message { get; private set; }
 
@@ -49,7 +50,7 @@ public sealed partial class TaskItemViewModel : ReactiveObject
 		IsActive = snapshot.IsActive;
 		IsIndeterminate = snapshot is { Status: BackgroundTaskStatus.Running, Progress: null };
 		Details = snapshot.Status is BackgroundTaskStatus.Running ? FormatDetails(snapshot.Progress, snapshot.Speed) : null;
-		Message = snapshot.Status is BackgroundTaskStatus.Failed ? snapshot.Message : null;
+		Message = snapshot.Status is BackgroundTaskStatus.Failed ? snapshot.Failure?.DisplayText : null;
 	}
 
 	private static string? FormatDetails(double? progress, double? speed)

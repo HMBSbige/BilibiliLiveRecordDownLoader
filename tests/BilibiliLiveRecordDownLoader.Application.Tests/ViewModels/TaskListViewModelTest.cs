@@ -1,5 +1,6 @@
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+using BilibiliLiveRecordDownLoader.Domain.Shared.Media;
 using BilibiliLiveRecordDownLoader.ViewModels.Dialogs;
 using BilibiliLiveRecordDownLoader.ViewModels.Tasks;
 using ReactiveUI.Primitives;
@@ -116,6 +117,27 @@ public sealed class TaskListViewModelTest
 		{
 			await Assert.That(before).IsEqualTo(expectedBefore);
 			await Assert.That(viewModel.Tasks.Single().Title).IsEqualTo(AppLanguage.Current.TaskCut.ToString("live.flv"));
+		}
+	}
+
+	// 语言是进程级的；期望文本要在切换之后再取
+	[Test]
+	[NotInParallel]
+	public async Task FailureFollowsALanguageSwitchAsync()
+	{
+		using AppLanguageScope language = new(English, English);
+		FakeTasks tasks = new([Snapshot("live.flv", BackgroundTaskStatus.Failed) with { Failure = new BackgroundTaskFailure.Media(new MediaFailure.NotFlvFile("live.flv")) }]);
+		using TaskListViewModel viewModel = new(tasks, new DialogHostViewModel(), new PlatformStub());
+		viewModel.StartMonitoring();
+		string? before = viewModel.Tasks.Single().Message;
+		string expectedBefore = AppLanguage.Current.NotFlvFile.ToString("live.flv");
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(before).IsEqualTo(expectedBefore);
+			await Assert.That(viewModel.Tasks.Single().Message).IsEqualTo(AppLanguage.Current.NotFlvFile.ToString("live.flv")).And.IsNotEqualTo(expectedBefore);
 		}
 	}
 

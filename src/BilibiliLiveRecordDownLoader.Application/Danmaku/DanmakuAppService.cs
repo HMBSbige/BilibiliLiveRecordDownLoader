@@ -1,3 +1,5 @@
+using BilibiliLiveRecordDownLoader.Domain.Shared.Media;
+
 namespace BilibiliLiveRecordDownLoader.Application.Danmaku;
 
 internal sealed partial class DanmakuAppService(IRoomDanmakuRegistry rooms, IDanmakuFileStore files, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMediaToolAppService mediaTools, IVideoProbe videoProbe, BackgroundTaskAppService tasks, IAppConfigManager configManager, ILogger<DanmakuAppService> logger) : IDanmakuAppService
@@ -39,10 +41,10 @@ internal sealed partial class DanmakuAppService(IRoomDanmakuRegistry rooms, IDan
 		{
 			await mediaTools.QueueCutAsync(new CutInput(video, destination, start, end), cancellationToken);
 		}
-		catch (InvalidOperationException exception)
+		catch (FFmpegNotFoundException exception)
 		{
-			// 找不到 FFmpeg；媒体工具页在 FFmpeg 可用时才允许提交，弹幕文件页没有这道检查
-			throw new UserFriendlyException(exception.Message, exception);
+			// 媒体工具页在 FFmpeg 可用时才允许提交，弹幕文件页没有这道检查
+			throw new MediaFailureException(new MediaFailure.FFmpegNotFound(), exception);
 		}
 
 		return destination;

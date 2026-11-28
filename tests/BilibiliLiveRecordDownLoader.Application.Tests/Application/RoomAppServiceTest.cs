@@ -53,8 +53,8 @@ public sealed class RoomAppServiceTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(results[0]).IsEqualTo(new RoomAddResult.Failed(404404, AppLanguage.Current.RoomNotFound.ToString(404404)));
-			await Assert.That(results[1]).IsEqualTo(new RoomAddResult.Failed(0, AppLanguage.Current.InvalidRoomId));
+			await Assert.That(results[0]).IsEqualTo(new RoomAddResult.Failed(404404, new RoomLookupFailure.RoomNotFound(404404)));
+			await Assert.That(results[1]).IsEqualTo(new RoomAddResult.Failed(0, new RoomLookupFailure.InvalidRoomId()));
 			await Assert.That(results[2]).IsTypeOf<RoomAddResult.Added>().And.Member(static added => added.RequestedRoomId, static id => id.IsEqualTo(5440));
 			await Assert.That(harness.Config.UpdateCount).IsEqualTo(1);
 			await Assert.That(harness.ConfiguredRoomIds).IsEquivalentTo([ExistingRoomId, 5440], CollectionOrdering.Matching);
@@ -86,7 +86,7 @@ public sealed class RoomAppServiceTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(results).IsEquivalentTo([new RoomAddResult.Failed(732, AppLanguage.Current.RequestRateLimited), new RoomAddResult.Failed(1, AppLanguage.Current.RequestRateLimited)], EqualityComparer<RoomAddResult>.Default, CollectionOrdering.Matching);
+			await Assert.That(results).IsEquivalentTo([new RoomAddResult.Failed(732, new RoomLookupFailure.RateLimited()), new RoomAddResult.Failed(1, new RoomLookupFailure.RateLimited())], EqualityComparer<RoomAddResult>.Default, CollectionOrdering.Matching);
 			await Assert.That(harness.Config.UpdateCount).IsEqualTo(0);
 			await Assert.That(harness.Rooms.GetRooms()).HasSingleItem();
 			await Assert.That(harness.RoomInfoQueries).IsEquivalentTo(["732,1"], CollectionOrdering.Matching);
@@ -187,6 +187,21 @@ public sealed class RoomAppServiceTest
 	}
 
 	[Test]
+	public async Task AddRangeReportsARequestTimeoutAsItsOwnReasonAsync(CancellationToken cancellationToken)
+	{
+		await using Harness harness = await Harness.CreateAsync();
+		harness.Handler.TimesOut = true;
+
+		IReadOnlyList<RoomAddResult> results = await harness.Rooms.AddRangeAsync([Room(732), Room(1)], cancellationToken);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(results).IsEquivalentTo([new RoomAddResult.Failed(732, new RoomLookupFailure.RequestTimedOut()), new RoomAddResult.Failed(1, new RoomLookupFailure.RequestTimedOut())], EqualityComparer<RoomAddResult>.Default, CollectionOrdering.Matching);
+			await Assert.That(harness.Config.UpdateCount).IsEqualTo(0);
+		}
+	}
+
+	[Test]
 	public async Task AddRangeFailsTheChunkWithoutRetryingWhenThePlatformIsUnreachableAsync(CancellationToken cancellationToken)
 	{
 		await using Harness harness = await Harness.CreateAsync();
@@ -196,7 +211,7 @@ public sealed class RoomAppServiceTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(results).IsEquivalentTo([new RoomAddResult.Failed(732, "offline"), new RoomAddResult.Failed(1, "offline")], EqualityComparer<RoomAddResult>.Default, CollectionOrdering.Matching);
+			await Assert.That(results).IsEquivalentTo([new RoomAddResult.Failed(732, new RoomLookupFailure.Other("offline")), new RoomAddResult.Failed(1, new RoomLookupFailure.Other("offline"))], EqualityComparer<RoomAddResult>.Default, CollectionOrdering.Matching);
 			await Assert.That(harness.RoomInfoQueries).IsEquivalentTo(["732,1"], CollectionOrdering.Matching);
 			await Assert.That(harness.Config.UpdateCount).IsEqualTo(0);
 		}

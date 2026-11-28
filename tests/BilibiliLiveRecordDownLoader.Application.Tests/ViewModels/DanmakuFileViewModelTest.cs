@@ -1,6 +1,8 @@
 using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
+using BilibiliLiveRecordDownLoader.Application.Contracts.Media;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+using BilibiliLiveRecordDownLoader.Domain.Shared.Media;
 using BilibiliLiveRecordDownLoader.ViewModels.Danmaku;
 using ReactiveUI.Primitives;
 using System.Globalization;
@@ -11,6 +13,10 @@ namespace BilibiliLiveRecordDownLoader.Application.Tests.ViewModels;
 public sealed class DanmakuFileViewModelTest
 {
 	private const string DanmakuPath = "room/20261122-200000_标题_001.xml";
+
+	private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+
+	private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
 
 	private static readonly DanmakuHighlightDto Highlight = new(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(70), TimeSpan.FromSeconds(80), "好耶");
 
@@ -125,6 +131,52 @@ public sealed class DanmakuFileViewModelTest
 		await Assert.That((viewModel.Message, viewModel.MessageType)).IsEqualTo((message, AppNotificationType.Error));
 	}
 
+	// 语言是进程级的；期望文本要在切换之后再取
+	[Test]
+	[NotInParallel]
+	public async Task MissingFFmpegFollowsALanguageSwitchAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		FakeDanmakuAppService danmaku = new() { QueueHighlightExport = static (_, _) => throw new MediaFailureException(new MediaFailure.FFmpegNotFound()) };
+		using DanmakuFileViewModel viewModel = new(CreateFile(seconds: [1]), danmaku);
+		((ICommand)viewModel.ExportHighlightCommand).Execute(viewModel.Highlights.Single());
+		await WaitForMessageAsync(viewModel, cancellationToken);
+		string? before = viewModel.Message;
+		string expectedBefore = AppLanguage.Current.FFmpegNotFound;
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(before).IsEqualTo(expectedBefore);
+			await Assert.That((viewModel.Message, viewModel.MessageType)).IsEqualTo((AppLanguage.Current.FFmpegNotFound, AppNotificationType.Error));
+			await Assert.That(viewModel.Message).IsNotEqualTo(expectedBefore);
+		}
+	}
+
+	// 其他消息仍是显示那一刻的文本；FFmpeg 的失败被之后的消息换掉后也不再重新生成
+	[Test]
+	[NotInParallel]
+	[Arguments(true)]
+	[Arguments(false)]
+	public async Task MessageAfterTheMissingFFmpegKeepsItsTextAfterALanguageSwitchAsync(bool isQueued, CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		const string output = "room/20261122-200000_标题_001.highlight-000045.flv";
+		string expected = isQueued ? AppLanguage.Current.HighlightExportQueued.ToString(Path.GetFileName(output)) : VideoNotFound;
+		FakeDanmakuAppService danmaku = new() { QueueHighlightExport = static (_, _) => throw new MediaFailureException(new MediaFailure.FFmpegNotFound()) };
+		using DanmakuFileViewModel viewModel = new(CreateFile(seconds: [1]), danmaku);
+		((ICommand)viewModel.ExportHighlightCommand).Execute(viewModel.Highlights.Single());
+		await WaitForMessageAsync(viewModel, cancellationToken);
+		danmaku.QueueHighlightExport = isQueued ? static (_, _) => output : (_, _) => throw new UserFriendlyException(expected);
+		((ICommand)viewModel.ExportHighlightCommand).Execute(viewModel.Highlights.Single());
+		await TestWait.UntilAsync(() => viewModel.Message == expected, "the second export shows its message", cancellationToken);
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		await Assert.That((viewModel.Message, viewModel.MessageType)).IsEqualTo((expected, isQueued ? AppNotificationType.Success : AppNotificationType.Error));
+	}
+
 	[Test]
 	public async Task UnexpectedRewriteFailuresAreLeftToTheGlobalHandlerAsync(CancellationToken cancellationToken)
 	{
@@ -166,7 +218,7 @@ public sealed class DanmakuFileViewModelTest
 
 	public static IEnumerable<Func<(Exception Failure, string Message)>> ExportFailures()
 	{
-		yield return static () => (new UserFriendlyException(AppLanguage.Current.FFmpegNotFound), AppLanguage.Current.FFmpegNotFound);
+		yield return static () => (new MediaFailureException(new MediaFailure.FFmpegNotFound()), AppLanguage.Current.FFmpegNotFound);
 		yield return static () => (new UserFriendlyException(VideoNotFound), VideoNotFound);
 	}
 

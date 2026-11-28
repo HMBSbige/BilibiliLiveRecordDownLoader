@@ -11,6 +11,9 @@ public sealed partial class DanmakuFileViewModel : ViewModelBase
 	private bool _isComplete;
 	private IReadOnlyList<DanmakuHighlightDto> _highlights;
 
+	// 消息按这个原因生成时，切换语言后跟着重新生成
+	private MediaFailure? _messageFailure;
+
 	public DanmakuFileViewModel(DanmakuFileDto file, IDanmakuAppService danmaku)
 	{
 		_danmaku = danmaku;
@@ -101,7 +104,7 @@ public sealed partial class DanmakuFileViewModel : ViewModelBase
 	[ReactiveCommand(CanExecute = nameof(CanRegenerate))]
 	private async Task RegenerateAsync(CancellationToken cancellationToken)
 	{
-		Message = null;
+		(Message, _messageFailure) = (null, null);
 		IsBusy = true;
 
 		try
@@ -118,7 +121,7 @@ public sealed partial class DanmakuFileViewModel : ViewModelBase
 		}
 		catch (UserFriendlyException exception)
 		{
-			ShowError(exception.Message);
+			ShowError(exception);
 		}
 		finally
 		{
@@ -129,7 +132,7 @@ public sealed partial class DanmakuFileViewModel : ViewModelBase
 	[ReactiveCommand(CanExecute = nameof(CanExport))]
 	private async Task ExportHighlightAsync(DanmakuHighlightViewModel highlight, CancellationToken cancellationToken)
 	{
-		Message = null;
+		(Message, _messageFailure) = (null, null);
 
 		try
 		{
@@ -138,13 +141,13 @@ public sealed partial class DanmakuFileViewModel : ViewModelBase
 		}
 		catch (UserFriendlyException exception)
 		{
-			ShowError(exception.Message);
+			ShowError(exception);
 		}
 	}
 
-	private void ShowError(string message)
+	private void ShowError(UserFriendlyException exception)
 	{
-		(Message, MessageType) = (message, AppNotificationType.Error);
+		(Message, MessageType, _messageFailure) = (exception.Message, AppNotificationType.Error, (exception as MediaFailureException)?.Failure);
 	}
 
 	[MemberNotNull(nameof(_all), nameof(_source), nameof(_highlights))]
@@ -193,5 +196,10 @@ public sealed partial class DanmakuFileViewModel : ViewModelBase
 		// 高能列表不虚拟化，行不会重新读取文字，要跟着语言重建
 		Highlights = [.. _highlights.Select(static highlight => new DanmakuHighlightViewModel(highlight))];
 		HasHighlights = Highlights.Count > 0;
+
+		if (_messageFailure is { } failure)
+		{
+			Message = failure.DisplayText;
+		}
 	}
 }

@@ -1,5 +1,4 @@
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
-using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.Infrastructure.Http;
 using Microsoft.Extensions.DependencyInjection;
 using System.Net;
@@ -85,7 +84,7 @@ public sealed class RoomStreamRequestTest
 		session.Apply(new LiveRoomInfo(RecordingLoopHarness.RoomId, 0, 1, "streamer", "title", LiveStatus.Live));
 		await TestWait.UntilAsync(() => session.GetSnapshot().LastError is not null, "the failure is shown", cancellationToken);
 
-		await Assert.That(session.GetSnapshot().LastError).IsEqualTo(isBlocked ? new RoomProblem.RateLimited() : new RoomProblem.Other(AppLanguage.Current.RequestTimedOut));
+		await Assert.That(session.GetSnapshot().LastError).IsEqualTo(isBlocked ? new RoomProblem.RateLimited() : new RoomProblem.RequestTimedOut());
 	}
 
 	private static string? RequestedQuality(RecordingLoopHarness loop)

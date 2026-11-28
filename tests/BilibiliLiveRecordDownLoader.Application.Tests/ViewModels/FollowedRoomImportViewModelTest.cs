@@ -4,6 +4,7 @@ using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.ViewModels.Dialogs;
 using ReactiveUI.Primitives;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
 
@@ -11,6 +12,9 @@ namespace BilibiliLiveRecordDownLoader.Application.Tests.ViewModels;
 
 public sealed class FollowedRoomImportViewModelTest
 {
+	private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+	private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
+
 	private static readonly FollowedRoomDto[] Followed =
 	[
 		new(6154037, "Asaki大人", "GTA6", LiveStatus.Live, false),
@@ -121,7 +125,7 @@ public sealed class FollowedRoomImportViewModelTest
 	{
 		FakeRoomAppService rooms = new(Followed)
 		{
-			AddRange = static settings => [.. settings.Select(static item => item.RoomId is 7777 ? new RoomAddResult.Failed(item.RoomId, "boom") : (RoomAddResult)new RoomAddResult.Skipped(item.RoomId))]
+			AddRange = static settings => [.. settings.Select(static item => item.RoomId is 7777 ? new RoomAddResult.Failed(item.RoomId, new RoomLookupFailure.Other("boom")) : (RoomAddResult)new RoomAddResult.Skipped(item.RoomId))]
 		};
 		using FollowedRoomImportViewModel dialog = Open(rooms);
 
@@ -137,6 +141,59 @@ public sealed class FollowedRoomImportViewModelTest
 			await Assert.That(skipped.IsAdded).IsTrue();
 			await Assert.That(SelectedRoomIds(dialog)).IsEquivalentTo([7777L]);
 		}
+	}
+
+	// 每种原因用的资源键和参数；房间号按 AppLanguage.FormatCulture 格式化
+	public static IEnumerable<TestDataRow<Func<(RoomLookupFailure Failure, string Expected)>>> FailureCases()
+	{
+		yield return new(static () => (new RoomLookupFailure.InvalidRoomId(), AppLanguage.Current.InvalidRoomId), DisplayName: "invalid room id");
+		yield return new(static () => (new RoomLookupFailure.RoomNotFound(7777), AppLanguage.Current.RoomNotFound.ToString(7777.ToString(AppLanguage.FormatCulture))), DisplayName: "room not found");
+		yield return new(static () => (new RoomLookupFailure.RateLimited(), AppLanguage.Current.RequestRateLimited), DisplayName: "rate limited");
+		yield return new(static () => (new RoomLookupFailure.RequestTimedOut(), AppLanguage.Current.RequestTimedOut), DisplayName: "request timed out");
+		yield return new(static () => (new RoomLookupFailure.Other("boom"), "boom"), DisplayName: "exception message");
+	}
+
+	[Test]
+	[MethodDataSource(nameof(FailureCases))]
+	public async Task FailedRoomIsListedWithTheResourceTextOfItsReasonAsync(RoomLookupFailure failure, string expected, CancellationToken cancellationToken)
+	{
+		using FollowedRoomImportViewModel dialog = Open(FailingWith(failure));
+
+		Select(dialog, 7777);
+		await dialog.ImportCommand.Execute().ToTask(cancellationToken);
+
+		await Assert.That(dialog.ErrorMessage).IsEqualTo(ImportFailed(expected));
+	}
+
+	// 语言是进程级的；期望文本要在切换之后再取
+	[Test]
+	[NotInParallel]
+	public async Task FailedRoomsFollowALanguageSwitchAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		using FollowedRoomImportViewModel dialog = Open(FailingWith(new RoomLookupFailure.RequestTimedOut()));
+		Select(dialog, 7777);
+		await dialog.ImportCommand.Execute().ToTask(cancellationToken);
+		string? before = dialog.ErrorMessage;
+		string expectedBefore = ImportFailed(AppLanguage.Current.RequestTimedOut);
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(before).IsEqualTo(expectedBefore);
+			await Assert.That(dialog.ErrorMessage).IsEqualTo(ImportFailed(AppLanguage.Current.RequestTimedOut)).And.IsNotEqualTo(expectedBefore);
+		}
+	}
+
+	private static FakeRoomAppService FailingWith(RoomLookupFailure failure)
+	{
+		return new FakeRoomAppService(Followed) { AddRange = settings => [.. settings.Select(item => (RoomAddResult)new RoomAddResult.Failed(item.RoomId, failure))] };
+	}
+
+	private static string ImportFailed(string reason)
+	{
+		return string.Join(Environment.NewLine, AppLanguage.Current.RoomsImportFailed.ToString("1"), AppLanguage.Current.NamedReason.ToString("其他", reason));
 	}
 
 	[Test]

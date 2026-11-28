@@ -93,7 +93,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 		}
 		catch (LivePlatformException exception) when (exception.Error is LivePlatformError.RoomNotFound or LivePlatformError.Blocked)
 		{
-			throw new UserFriendlyException(LivePlatformErrors.Describe(exception, settings.RoomId), exception);
+			throw new UserFriendlyException(LivePlatformErrors.ToLookupFailure(exception, settings.RoomId).DisplayText, exception);
 		}
 
 		RoomConfig room = (settings with { RoomId = info.RoomId }).ToConfig();
@@ -133,7 +133,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 			pending = [.. settings.Select(static item => item.RoomId).Where(roomId => roomId > 0 && FindByAnyId(roomId) is null).Distinct()];
 		}
 
-		Dictionary<long, string> errors = [];
+		Dictionary<long, RoomLookupFailure> errors = [];
 		Dictionary<long, LiveRoomInfo> resolved = await ResolveAsync(pending, errors, cancellationToken);
 
 		RoomAddResult[] results = new RoomAddResult[settings.Count];
@@ -302,7 +302,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 			targets = [.. OrderedSessions().Where(session => roomIds.Contains(session.RoomId)).Select(static session => (session, session.DanmuVersion))];
 		}
 
-		Dictionary<long, string> errors = [];
+		Dictionary<long, RoomLookupFailure> errors = [];
 		Dictionary<long, LiveRoomInfo> infos = await ResolveAsync([.. targets.Select(static target => target.Session.RoomId)], errors, cancellationToken);
 
 		foreach ((RoomSession session, long danmuVersion) in targets)
@@ -315,7 +315,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 
 		if (errors.Count > 0)
 		{
-			throw new UserFriendlyException(string.Join(Environment.NewLine, errors.Values.Distinct(StringComparer.Ordinal)));
+			throw new UserFriendlyException(string.Join(Environment.NewLine, errors.Values.Select(static failure => failure.DisplayText).Distinct(StringComparer.Ordinal)));
 		}
 	}
 
@@ -364,18 +364,18 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 	}
 
 	// 在锁内调用；新房间先加进目录和会话，由调用方提交目录，再到锁外应用房间信息并启动
-	private RoomAddResult AddResolved(RoomSettingsDto settings, Dictionary<long, LiveRoomInfo> resolved, Dictionary<long, string> errors, List<(RoomSession Session, LiveRoomInfo Info)> created)
+	private RoomAddResult AddResolved(RoomSettingsDto settings, Dictionary<long, LiveRoomInfo> resolved, Dictionary<long, RoomLookupFailure> errors, List<(RoomSession Session, LiveRoomInfo Info)> created)
 	{
 		long requested = settings.RoomId;
 
 		if (requested <= 0)
 		{
-			return new RoomAddResult.Failed(requested, AppLanguage.Current.InvalidRoomId);
+			return new RoomAddResult.Failed(requested, new RoomLookupFailure.InvalidRoomId());
 		}
 
 		if (!resolved.TryGetValue(requested, out LiveRoomInfo? info))
 		{
-			return FindByAnyId(requested) is not null ? new RoomAddResult.Skipped(requested) : new RoomAddResult.Failed(requested, errors.GetValueOrDefault(requested, AppLanguage.Current.InvalidRoomId));
+			return FindByAnyId(requested) is not null ? new RoomAddResult.Skipped(requested) : new RoomAddResult.Failed(requested, errors.GetValueOrDefault(requested) ?? new RoomLookupFailure.InvalidRoomId());
 		}
 
 		// 同一批里的短号和长号可能指向同一个房间
@@ -393,7 +393,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 		return new RoomAddResult.Added(requested);
 	}
 
-	private async Task<Dictionary<long, LiveRoomInfo>> ResolveAsync(IReadOnlyList<long> roomIds, Dictionary<long, string> errors, CancellationToken cancellationToken)
+	private async Task<Dictionary<long, LiveRoomInfo>> ResolveAsync(IReadOnlyList<long> roomIds, Dictionary<long, RoomLookupFailure> errors, CancellationToken cancellationToken)
 	{
 		Dictionary<long, LiveRoomInfo> resolved = [];
 		List<long> missing = [];
@@ -435,14 +435,14 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 				}
 				catch (LivePlatformException exception) when (exception.Error is not LivePlatformError.Blocked)
 				{
-					errors[roomId] = LivePlatformErrors.Describe(exception, roomId);
+					errors[roomId] = LivePlatformErrors.ToLookupFailure(exception, roomId);
 				}
 			}
 		}
 		// 网络错误或被风控拦截时后面的请求也会失败，继续请求只会更容易被拦截
 		catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
 		{
-			string error = LivePlatformErrors.Describe(exception);
+			RoomLookupFailure error = LivePlatformErrors.ToLookupFailure(exception);
 
 			foreach (long roomId in roomIds.Where(roomId => !resolved.ContainsKey(roomId)))
 			{
