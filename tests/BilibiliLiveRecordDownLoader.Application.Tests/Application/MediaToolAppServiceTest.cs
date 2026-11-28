@@ -76,7 +76,7 @@ public sealed class MediaToolAppServiceTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(snapshot.Title).IsEqualTo(AppLanguage.Current.TaskRemux.ToString("in.mp4"));
+			await Assert.That((snapshot.Kind, snapshot.FileName)).IsEqualTo((BackgroundTaskKind.Remux, "in.mp4"));
 			await Assert.That(snapshot.Status).IsEqualTo(BackgroundTaskStatus.Completed);
 			await Assert.That(File.Exists(destination)).IsTrue();
 		}
@@ -289,6 +289,7 @@ public sealed class MediaToolAppServiceTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(cut.Status).IsEqualTo(BackgroundTaskStatus.Completed);
+			await Assert.That((cut.Kind, cut.FileName)).IsEqualTo((BackgroundTaskKind.Cut, "in.mp4"));
 			await Assert.That(await ReadOutputPathAsync(directory, cancellationToken)).IsNotEqualTo(destination);
 			await Assert.That(File.Exists(destination)).IsTrue();
 			await Assert.That(Directory.EnumerateDirectories(directory.Root)).IsEmpty();
@@ -308,6 +309,7 @@ public sealed class MediaToolAppServiceTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(snapshot.Status).IsEqualTo(BackgroundTaskStatus.Completed);
+			await Assert.That((snapshot.Kind, snapshot.FileName)).IsEqualTo((BackgroundTaskKind.RepairRemux, "live.flv"));
 			await Assert.That(await ReadOutputPathAsync(directory, cancellationToken)).IsNotEqualTo(destination);
 			await Assert.That(File.Exists(destination)).IsTrue();
 			await Assert.That(Directory.EnumerateDirectories(directory.Root)).IsEmpty();
@@ -336,7 +338,7 @@ public sealed class MediaToolAppServiceTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(snapshot.Status).IsEqualTo(BackgroundTaskStatus.Completed);
-			await Assert.That(snapshot.Title).IsEqualTo(AppLanguage.Current.TaskRemux.ToString("in.flv"));
+			await Assert.That((snapshot.Kind, snapshot.FileName)).IsEqualTo((BackgroundTaskKind.Remux, "in.flv"));
 			await Assert.That(written).IsEquivalentTo([new MediaChapter(TimeSpan.Zero, TimeSpan.FromSeconds(100), "测试标题")]);
 			await Assert.That(await ReadArgumentsAsync(directory, cancellationToken)).Contains("-map_chapters").And.Contains(file);
 			await Assert.That(File.Exists(file)).IsFalse();
@@ -393,9 +395,9 @@ public sealed class MediaToolAppServiceTest
 		await File.WriteAllTextAsync(directory.Combine("a.mp4"), "user", cancellationToken);
 		await File.WriteAllTextAsync(directory.Combine("a_1.flv"), "user", cancellationToken);
 		BackgroundTaskAppService tasks = CreateTasks();
-		_ = tasks.Enqueue("running", "active", static (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token), targetPath: directory.Combine("a_1.mp4"));
-		_ = tasks.Enqueue("queued", "active", static (_, _) => Task.CompletedTask, targetPath: directory.Combine("a_2.flv"));
-		await tasks.Enqueue("failed", "finished", static (_, _) => Task.FromException(new InvalidOperationException()), targetPath: directory.Combine("a_2.mp4"));
+		_ = tasks.Enqueue(BackgroundTaskKind.Remux, "running", "active", static (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token), targetPath: directory.Combine("a_1.mp4"));
+		_ = tasks.Enqueue(BackgroundTaskKind.Remux, "queued", "active", static (_, _) => Task.CompletedTask, targetPath: directory.Combine("a_2.flv"));
+		await tasks.Enqueue(BackgroundTaskKind.Remux, "failed", "finished", static (_, _) => Task.FromException(new InvalidOperationException()), targetPath: directory.Combine("a_2.mp4"));
 		MediaToolAppService service = CreateServiceWithoutFFmpeg(tasks);
 
 		try

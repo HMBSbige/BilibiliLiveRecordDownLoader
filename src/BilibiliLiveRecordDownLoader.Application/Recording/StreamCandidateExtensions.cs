@@ -10,16 +10,19 @@ internal static class StreamCandidateExtensions
 			StreamCandidate.Variant variant => string.Create(CultureInfo.InvariantCulture, $"{variant.Format}/{variant.Codec} {variant.Qn} from the master playlist")
 		};
 
-		public string DisplayName => candidate switch
-		{
-			StreamCandidate.Listed => candidate.Name,
-			StreamCandidate.Variant variant => AppLanguage.Current.RecordingVariantStream.ToString(variant.Format, variant.Codec, new StreamQuality(variant.Qn).GetDisplayName(variant.QualityName))
-		};
-
 		public string Provider => candidate switch
 		{
 			StreamCandidate.Listed => "getRoomPlayInfo",
 			StreamCandidate.Variant => "the master playlist"
 		};
+
+		public StreamCandidateDto ToDto()
+		{
+			return candidate switch
+			{
+				StreamCandidate.Listed listed => new StreamCandidateDto.Listed(listed.Format, listed.Codec),
+				StreamCandidate.Variant variant => new StreamCandidateDto.Variant(variant.Format, variant.Codec, new StreamQuality(variant.Qn), variant.QualityName)
+			};
+		}
 	}
 }

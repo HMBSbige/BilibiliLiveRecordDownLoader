@@ -46,7 +46,7 @@ public sealed class RoomNotifierTest
 	{
 		RecordingNotifications notifications = new();
 
-		new RoomNotifier(RoomId, notifications).ShowWriteFailed("streamer", new RecordingWriteException("message", "disk full", new IOException("inner")));
+		new RoomNotifier(RoomId, notifications).ShowWriteFailed("streamer", new RecordingWriteException("message", new RecordingWriteFailure.SystemError("disk full"), new IOException("inner")));
 
 		await Assert.That(notifications.Shown).IsEquivalentTo([new ShownNotification(AppLanguage.Current.RecordingWriteFailed.ToString("streamer"), "disk full", AppNotificationType.Error, null)], CollectionOrdering.Matching);
 	}

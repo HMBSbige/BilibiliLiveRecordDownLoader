@@ -68,11 +68,11 @@ internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILi
 
 		if (failures.Last is not ({ } failed, { } host, { } error))
 		{
-			throw new StreamUnavailableException("No live stream endpoint is left to try.", AppLanguage.Current.RecordingNoStreamLeft, isStreamerSilent: false);
+			throw new StreamUnavailableException("No live stream endpoint is left to try.", new RoomProblem.NoStreamLeft(), isStreamerSilent: false);
 		}
 
-		string endpointFailed = AppLanguage.Current.RecordingEndpointFailed.ToString(failed.DisplayName, host.Host, RecordingEnd.GetDisplayText(error));
-		throw new StreamUnavailableException($"None of the live stream endpoints could be opened, the last one failed with {failed.Name} {host.Host}: {error.Message}", AppLanguage.Current.RecordingStreamsUnavailable.ToString(endpointFailed), failures.IsStreamerSilent);
+		RoomProblem.EndpointFailed endpointFailed = new(failed.ToDto(), host.Host, RecordingEnd.GetFailure(error));
+		throw new StreamUnavailableException($"None of the live stream endpoints could be opened, the last one failed with {failed.Name} {host.Host}: {error.Message}", new RoomProblem.StreamsUnavailable(endpointFailed), failures.IsStreamerSilent);
 
 		void OnHostFailed(StreamCandidate candidate, Uri uri, StreamHostFailure failure)
 		{
@@ -95,7 +95,7 @@ internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILi
 
 		if (listing.Candidates is [])
 		{
-			throw new StreamUnavailableException($"Room {roomId} has no usable stream.", AppLanguage.Current.RecordingNoStreamOffered, isStreamerSilent: true);
+			throw new StreamUnavailableException($"Room {roomId} has no usable stream.", new RoomProblem.NoStreamOffered(), isStreamerSilent: true);
 		}
 
 		IReadOnlyList<StreamCandidate.Variant> variants = MasterPlaylistCandidates.ShouldFetch(profile, listing.Candidates)

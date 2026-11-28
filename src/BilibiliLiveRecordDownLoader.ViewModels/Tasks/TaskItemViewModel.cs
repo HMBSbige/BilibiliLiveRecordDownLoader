@@ -5,7 +5,6 @@ public sealed partial class TaskItemViewModel : ReactiveObject
 	public TaskItemViewModel(BackgroundTaskSnapshot snapshot)
 	{
 		Id = snapshot.Id;
-		Title = snapshot.Title;
 		TargetPath = snapshot.TargetPath;
 		Paths = snapshot.TargetPath is { } target ? $"→ {Path.GetFileName(target)}" : null;
 		PathsTip = string.Join(Environment.NewLine, new[] { snapshot.SourcePath, snapshot.TargetPath }.OfType<string>());
@@ -14,7 +13,9 @@ public sealed partial class TaskItemViewModel : ReactiveObject
 
 	public Guid Id { get; }
 
-	public string Title { get; }
+	// 切换语言后由 Apply 重新生成
+	[Reactive]
+	public partial string Title { get; private set; } = string.Empty;
 
 	public string? TargetPath { get; }
 
@@ -42,6 +43,7 @@ public sealed partial class TaskItemViewModel : ReactiveObject
 
 	internal void Apply(BackgroundTaskSnapshot snapshot)
 	{
+		Title = BackgroundTaskTitle.Format(snapshot.Kind, snapshot.FileName);
 		Status = snapshot.Status;
 		Progress = (snapshot.Progress ?? 0) * 100;
 		IsActive = snapshot.IsActive;

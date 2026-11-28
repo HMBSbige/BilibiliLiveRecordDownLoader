@@ -16,7 +16,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 	private Task _recordingClosed = Task.CompletedTask;
 	private SplitControl? _split;
 	private ActiveRecordingDto? _activeRecording;
-	private string? _lastError;
+	private RoomProblem? _lastError;
 	private Task _danmuTask = Task.CompletedTask;
 	private CancellationTokenSource? _statusCancellation;
 	private Task _statusTask = Task.CompletedTask;
@@ -642,7 +642,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		else if (attempt.IsQuickFailure)
 		{
 			LogAttemptFailed(attempt);
-			SetLastError(AppLanguage.Current.RecordingEndpointFailed.ToString(attempt.Candidate.DisplayName, attempt.Endpoint.Host, attempt.End.DisplayText));
+			SetLastError(new RoomProblem.EndpointFailed(attempt.Candidate.ToDto(), attempt.Endpoint.Host, attempt.End.Failure));
 
 			// 连上之后等不到数据，而接口照常访问得到、仍是直播中：主播端停了推流
 			if (isRefreshed && attempt.End is RecordingEnd.Idle)
@@ -730,9 +730,9 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		LogRecordingFailed(_logger, exception, delay);
 		SetLastError(exception switch
 		{
-			RecordingWriteException writeFailure => writeFailure.DisplayText,
-			StreamUnavailableException unavailable => unavailable.DisplayText,
-			_ => LivePlatformErrors.Describe(exception)
+			RecordingWriteException writeFailure => new RoomProblem.WriteFailed(writeFailure.Failure),
+			StreamUnavailableException unavailable => unavailable.Problem,
+			_ => LivePlatformErrors.ToProblem(exception)
 		});
 		await Task.Delay(delay, services.TimeProvider, cancellationToken);
 	}
@@ -767,7 +767,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		onChanged();
 	}
 
-	private void SetLastError(string? error)
+	private void SetLastError(RoomProblem? error)
 	{
 		lock (_lock)
 		{

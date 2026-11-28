@@ -1,13 +1,18 @@
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
+using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.ViewModels.Dialogs;
 using BilibiliLiveRecordDownLoader.ViewModels.Tasks;
 using ReactiveUI.Primitives;
+using System.Globalization;
 using System.Windows.Input;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.ViewModels;
 
 public sealed class TaskListViewModelTest
 {
+	private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+	private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
+
 	[Test]
 	public async Task TasksFollowTheSnapshotsAsync()
 	{
@@ -26,7 +31,7 @@ public sealed class TaskListViewModelTest
 		using (Assert.Multiple())
 		{
 			await Assert.That(wasActive).IsTrue();
-			await Assert.That(viewModel.Tasks.Select(static task => task.Title)).IsEquivalentTo(["a", "c"], CollectionOrdering.Matching);
+			await Assert.That(viewModel.Tasks.Select(static task => task.Title)).IsEquivalentTo([AppLanguage.Current.TaskRemux.ToString("a"), AppLanguage.Current.TaskRemux.ToString("c")], CollectionOrdering.Matching);
 			await Assert.That(viewModel.Tasks[0]).IsSameReferenceAs(first);
 			await Assert.That(first.Status).IsEqualTo(BackgroundTaskStatus.Completed);
 			await Assert.That((viewModel.HasTasks, viewModel.HasActiveTasks, viewModel.HasFinishedTasks)).IsEqualTo((true, true, true));
@@ -76,9 +81,47 @@ public sealed class TaskListViewModelTest
 		await Assert.That(platform.OpenedFolders).IsEquivalentTo(["downloads"]);
 	}
 
-	private static BackgroundTaskSnapshot Snapshot(string title, BackgroundTaskStatus status)
+	// 每种任务用的资源键，参数是源文件名
+	public static IEnumerable<Func<(BackgroundTaskKind Kind, string Expected)>> TitleCases()
 	{
-		return new BackgroundTaskSnapshot(Guid.NewGuid(), title, null, null, status, null, null, null);
+		yield return static () => (BackgroundTaskKind.Remux, AppLanguage.Current.TaskRemux.ToString("live.flv"));
+		yield return static () => (BackgroundTaskKind.RepairRemux, AppLanguage.Current.TaskRepairRemux.ToString("live.flv"));
+		yield return static () => (BackgroundTaskKind.Cut, AppLanguage.Current.TaskCut.ToString("live.flv"));
+	}
+
+	[Test]
+	[MethodDataSource(nameof(TitleCases))]
+	public async Task TitleNamesTheKindAndTheSourceFileAsync(BackgroundTaskKind kind, string expected)
+	{
+		TaskItemViewModel task = new(Snapshot("live.flv", BackgroundTaskStatus.Queued) with { Kind = kind });
+
+		await Assert.That(task.Title).IsEqualTo(expected);
+	}
+
+	// 语言是进程级的；期望文本要在切换之后再取
+	[Test]
+	[NotInParallel]
+	public async Task TitleFollowsALanguageSwitchAsync()
+	{
+		using AppLanguageScope language = new(English, English);
+		FakeTasks tasks = new([Snapshot("live.flv", BackgroundTaskStatus.Running) with { Kind = BackgroundTaskKind.Cut }]);
+		using TaskListViewModel viewModel = new(tasks, new DialogHostViewModel(), new PlatformStub());
+		viewModel.StartMonitoring();
+		string before = viewModel.Tasks.Single().Title;
+		string expectedBefore = AppLanguage.Current.TaskCut.ToString("live.flv");
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(before).IsEqualTo(expectedBefore);
+			await Assert.That(viewModel.Tasks.Single().Title).IsEqualTo(AppLanguage.Current.TaskCut.ToString("live.flv"));
+		}
+	}
+
+	private static BackgroundTaskSnapshot Snapshot(string fileName, BackgroundTaskStatus status)
+	{
+		return new BackgroundTaskSnapshot(Guid.NewGuid(), BackgroundTaskKind.Remux, fileName, null, null, status, null, null, null);
 	}
 
 	private sealed class FakeTasks(IReadOnlyList<BackgroundTaskSnapshot> initial) : IBackgroundTaskAppService

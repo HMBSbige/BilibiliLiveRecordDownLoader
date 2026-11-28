@@ -1,6 +1,5 @@
 using BilibiliLiveRecordDownLoader.Application.Recording;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
-using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using Microsoft.Extensions.Logging;
 using System.Net;
 
@@ -26,7 +25,7 @@ public sealed class RoomRecordingLoopTest
 		await loop.RecordForAsync(second, TimeSpan.FromSeconds(10));
 		StreamRequest third = await loop.NextStreamAsync();
 		await third.AcceptAsync(false);
-		await loop.WaitUntilAsync(static snapshot => snapshot.LastError?.Contains("c.test", StringComparison.Ordinal) is true);
+		await loop.WaitUntilAsync(static snapshot => snapshot.LastError is RoomProblem.StreamsUnavailable { Last.Host: "c.test" });
 
 		using (Assert.Multiple())
 		{
@@ -78,7 +77,7 @@ public sealed class RoomRecordingLoopTest
 			await EndImmediatelyAsync(await loop.NextStreamAsync());
 		}
 
-		await loop.WaitUntilAsync(static snapshot => snapshot.LastError?.Contains("c.test", StringComparison.Ordinal) is true);
+		await loop.WaitUntilAsync(static snapshot => snapshot.LastError is RoomProblem.EndpointFailed { Host: "c.test" });
 		await loop.WaitUntilAsync(() => Directory.GetFiles(loop.RoomDirectory, "*.flv").Length is 0, "every recording is post-processed");
 
 		using (Assert.Multiple())
@@ -297,7 +296,7 @@ public sealed class RoomRecordingLoopTest
 
 		StreamRequest first = await loop.NextStreamAsync();
 		await first.AcceptAsync();
-		await loop.WaitUntilAsync(static snapshot => snapshot.LastError?.Contains("disk full", StringComparison.Ordinal) is true);
+		await loop.WaitUntilAsync(static snapshot => snapshot.LastError is RoomProblem.WriteFailed { Failure: RecordingWriteFailure.SystemError { Message: "disk full" } });
 		(StreamRequest next, TimeSpan advanced) = await loop.AdvanceUntilNextStreamAsync();
 
 		using (Assert.Multiple())
@@ -351,7 +350,7 @@ public sealed class RoomRecordingLoopTest
 		{
 			await Assert.That(advanced).IsGreaterThanOrEqualTo(loop.Settings.StreamIdleTimeout + RecordingLoopHarness.ReconnectDelay);
 			await Assert.That(next.Host).IsEqualTo("a.test");
-			await Assert.That(loop.Snapshot.LastError).IsEqualTo(AppLanguage.Current.RecordingWriteDrainTimedOut.ToString("1"));
+			await Assert.That(loop.Snapshot.LastError).IsEqualTo(new RoomProblem.WriteFailed(new RecordingWriteFailure.DrainTimedOut(TimeSpan.FromSeconds(1))));
 		}
 	}
 
@@ -401,7 +400,7 @@ public sealed class RoomRecordingLoopTest
 		loop.GoLive();
 
 		await EndImmediatelyAsync(await loop.NextStreamAsync());
-		await loop.WaitUntilAsync(static snapshot => snapshot.LastError?.Contains("a.test", StringComparison.Ordinal) is true);
+		await loop.WaitUntilAsync(static snapshot => snapshot.LastError is RoomProblem.EndpointFailed { Host: "a.test" });
 		StreamRequest healthy = await loop.NextStreamAsync();
 		await loop.ReceiveForAsync(healthy, RecordingAttempt.QuickFailureThreshold + TimeSpan.FromSeconds(1));
 		loop.GoOffline();

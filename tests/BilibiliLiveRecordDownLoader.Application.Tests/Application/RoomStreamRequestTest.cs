@@ -44,7 +44,7 @@ public sealed class RoomStreamRequestTest
 	}
 
 	[Test]
-	public async Task ConnectionTimeoutIsShownInTheAppLanguageAsync(CancellationToken cancellationToken)
+	public async Task ConnectionTimeoutIsReportedAsATimeoutAsync(CancellationToken cancellationToken)
 	{
 		await using RecordingLoopHarness loop = new(cancellationToken);
 		loop.GoLive();
@@ -59,7 +59,7 @@ public sealed class RoomStreamRequestTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(loop.Snapshot.LastError).IsEqualTo(AppLanguage.Current.RecordingStreamsUnavailable.ToString(AppLanguage.Current.RecordingEndpointFailed.ToString("Flv/Av1", "c.test", AppLanguage.Current.RecordingConnectionTimedOut)));
+			await Assert.That(loop.Snapshot.LastError).IsEqualTo(new RoomProblem.StreamsUnavailable(new RoomProblem.EndpointFailed(new StreamCandidateDto.Listed(StreamFormat.Flv, StreamCodec.Av1), "c.test", new EndpointFailure.TimedOut())));
 			await Assert.That(loop.Logs).Contains(static log => log.Exception is TimeoutException);
 		}
 	}
@@ -85,7 +85,7 @@ public sealed class RoomStreamRequestTest
 		session.Apply(new LiveRoomInfo(RecordingLoopHarness.RoomId, 0, 1, "streamer", "title", LiveStatus.Live));
 		await TestWait.UntilAsync(() => session.GetSnapshot().LastError is not null, "the failure is shown", cancellationToken);
 
-		await Assert.That(session.GetSnapshot().LastError).IsEqualTo(isBlocked ? AppLanguage.Current.RequestRateLimited : AppLanguage.Current.RequestTimedOut);
+		await Assert.That(session.GetSnapshot().LastError).IsEqualTo(isBlocked ? new RoomProblem.RateLimited() : new RoomProblem.Other(AppLanguage.Current.RequestTimedOut));
 	}
 
 	private static string? RequestedQuality(RecordingLoopHarness loop)

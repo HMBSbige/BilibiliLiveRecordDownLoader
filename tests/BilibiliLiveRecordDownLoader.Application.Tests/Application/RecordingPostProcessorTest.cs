@@ -353,7 +353,7 @@ public sealed class RecordingPostProcessorTest
 
 		public QueuedRemuxes(BackgroundTaskStatus status, string? message = null)
 		{
-			_queue = (source, destination) => Task.FromResult(Task.FromResult(new BackgroundTaskSnapshot(Guid.NewGuid(), "remux", source, destination, status, null, null, message)));
+			_queue = (source, destination) => Task.FromResult(Task.FromResult(new BackgroundTaskSnapshot(Guid.NewGuid(), BackgroundTaskKind.Remux, Path.GetFileName(source), source, destination, status, null, null, message)));
 		}
 
 		public QueuedRemuxes(Exception exception)

@@ -60,7 +60,7 @@ public sealed class RoomQualityDisplayTest
 	[Test]
 	public async Task RowHelpFollowsTheFailureUntilTheRoomRecordsAsync()
 	{
-		RoomSnapshot connecting = new(new RoomSettingsDto { RoomId = 1 }, 0, "主播1", null, LiveStatus.Live, RecordStatus.Connecting, 0, null, "连接超时");
+		RoomSnapshot connecting = new(new RoomSettingsDto { RoomId = 1 }, 0, "主播1", null, LiveStatus.Live, RecordStatus.Connecting, 0, null, new RoomProblem.Other("连接超时"));
 		using RoomItemViewModel room = Row(connecting);
 		string? failing = room.HelpText;
 
@@ -93,7 +93,7 @@ public sealed class RoomQualityDisplayTest
 	public static IEnumerable<Func<(string Culture, long Quality, string Expected)>> NameCases()
 	{
 		yield return static () => ("zh-CN", 25000, "2K 原画");
-		yield return static () => ("en", 25000, AppLanguage.Current.QualityOriginalTrueColor);
+		yield return static () => ("en", 25000, AppLanguage.Create("en").QualityOriginalTrueColor);
 		yield return static () => ("en", 12345, "新画质");
 		yield return static () => ("zh-CN", 54321, "54321");
 	}
@@ -101,10 +101,11 @@ public sealed class RoomQualityDisplayTest
 	// 接口给的名称是中文：中文界面先用它，其他语言先用翻译过的已知名称
 	[Test]
 	[MethodDataSource(nameof(NameCases))]
+	[NotInParallel]
 	public async Task QualityIsNamedAsTheApiNamesItForTheRoomAsync(string culture, long quality, string expected)
 	{
 		Dictionary<long, string> names = new() { [25000] = "2K 原画", [12345] = "新画质", [10000] = "1080P 高码率" };
-		CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+		using AppLanguageScope language = new(CultureInfo.GetCultureInfo(culture), AppLanguage.FormatCulture);
 		using RoomItemViewModel restricted = Row(Recording(1, new QualityRestriction.NotLoggedIn(new StreamQuality(quality)), quality: 10000, qualityNames: names));
 		using RoomItemViewModel recording = Row(Recording(2, null, quality: quality, qualityNames: names));
 		string original = culture is "en" ? AppLanguage.Current.QualityOriginal : "1080P 高码率";

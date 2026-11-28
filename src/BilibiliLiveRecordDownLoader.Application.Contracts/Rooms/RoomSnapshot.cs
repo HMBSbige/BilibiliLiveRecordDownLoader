@@ -10,7 +10,7 @@ public sealed record RoomSnapshot
 	RecordStatus RecordStatus,
 	double BytesPerSecond,
 	ActiveRecordingDto? Recording,
-	string? LastError
+	RoomProblem? LastError
 )
 {
 	public long RoomId => Settings.RoomId;

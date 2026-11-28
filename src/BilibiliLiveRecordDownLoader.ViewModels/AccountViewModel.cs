@@ -208,7 +208,7 @@ public sealed partial class AccountViewModel : ViewModelBase, ILoginPrompt
 	{
 		int daysLeft = Math.Max(0, ToLocalDate(expiresAt).DayNumber - ToLocalDate(now).DayNumber);
 
-		return AppLanguage.Current.LoginExpiresAt.ToString(FormatTime(expiresAt), daysLeft.ToString(CultureInfo.CurrentCulture));
+		return AppLanguage.Current.LoginExpiresAt.ToString(FormatTime(expiresAt), daysLeft.ToString(AppLanguage.FormatCulture));
 	}
 
 	// 已登录时，不能续期或快过期也要能直接扫码换掉当前 Cookie；检查中状态未定，不显示
@@ -234,9 +234,10 @@ public sealed partial class AccountViewModel : ViewModelBase, ILoginPrompt
 		_notifications.Show(AppLanguage.Current.Account, AppLanguage.Current.LoginExpiringSoon.ToString(FormatTime(expiresAt)), AppNotificationType.Warning);
 	}
 
+	// 每小时的检查一直在启动它的异步流里运行，那里的当前区域性停在启动时，不随切换语言改变
 	private string FormatTime(DateTimeOffset time)
 	{
-		return ToLocalTime(time).ToString("G", CultureInfo.CurrentCulture);
+		return ToLocalTime(time).ToString("G", AppLanguage.FormatCulture);
 	}
 
 	private DateOnly ToLocalDate(DateTimeOffset time)

@@ -11,7 +11,7 @@ public static class StreamQualityNames
 		{
 			string? knownName = KnownName(quality.Qn);
 
-			if (roomName is not null && (knownName is null || CultureInfo.CurrentUICulture.TwoLetterISOLanguageName is "zh"))
+			if (roomName is not null && (knownName is null || AppLanguage.UICulture.TwoLetterISOLanguageName is "zh"))
 			{
 				return roomName;
 			}

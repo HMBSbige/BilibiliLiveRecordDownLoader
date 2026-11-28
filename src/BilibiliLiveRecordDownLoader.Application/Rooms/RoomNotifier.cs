@@ -22,6 +22,6 @@ internal sealed class RoomNotifier(long roomId, INotificationService notificatio
 
 	public void ShowWriteFailed(string streamer, RecordingWriteException exception)
 	{
-		notifications.Show(AppLanguage.Current.RecordingWriteFailed.ToString(streamer), exception.DisplayText, AppNotificationType.Error);
+		notifications.Show(AppLanguage.Current.RecordingWriteFailed.ToString(streamer), exception.Failure.DisplayText, AppNotificationType.Error);
 	}
 }

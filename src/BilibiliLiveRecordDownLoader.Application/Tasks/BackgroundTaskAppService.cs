@@ -34,9 +34,9 @@ internal sealed partial class BackgroundTaskAppService(TimeProvider timeProvider
 		}
 	}
 
-	public Task<BackgroundTaskSnapshot> Enqueue(string title, string queueKey, Func<BackgroundTaskContext, CancellationToken, Task> work, string? sourcePath = null, string? targetPath = null)
+	public Task<BackgroundTaskSnapshot> Enqueue(BackgroundTaskKind kind, string fileName, string queueKey, Func<BackgroundTaskContext, CancellationToken, Task> work, string? sourcePath = null, string? targetPath = null)
 	{
-		BackgroundTaskSnapshot snapshot = new(Guid.CreateVersion7(), title, sourcePath, targetPath, BackgroundTaskStatus.Queued, null, null, null);
+		BackgroundTaskSnapshot snapshot = new(Guid.CreateVersion7(), kind, fileName, sourcePath, targetPath, BackgroundTaskStatus.Queued, null, null, null);
 		TaskEntry entry;
 
 		lock (_lock)
@@ -162,7 +162,7 @@ internal sealed partial class BackgroundTaskAppService(TimeProvider timeProvider
 		catch (Exception exception)
 		{
 			result = Update(entry, BackgroundTaskStatus.Failed, message: exception.Message);
-			LogTaskFailed(logger, exception, result.Title);
+			LogTaskFailed(logger, exception, BackgroundTaskTitle.Format(result.Kind, result.FileName));
 		}
 		finally
 		{

@@ -284,8 +284,8 @@ public sealed class DanmakuAppServiceTest
 		using TestDirectory directory = new();
 		await using ServiceProvider services = CreateServices();
 		BackgroundTaskAppService tasks = services.GetRequiredService<BackgroundTaskAppService>();
-		_ = tasks.Enqueue("cut", "queued", static (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token), targetPath: directory.Combine("20260102_030405.highlight-010150.mp4"));
-		await tasks.Enqueue("cut", "failed", static (_, _) => Task.FromException(new InvalidOperationException()), targetPath: directory.Combine("20260102_030405.highlight-010150-2.mp4"));
+		_ = tasks.Enqueue(BackgroundTaskKind.Cut, "cut", "queued", static (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token), targetPath: directory.Combine("20260102_030405.highlight-010150.mp4"));
+		await tasks.Enqueue(BackgroundTaskKind.Cut, "cut", "failed", static (_, _) => Task.FromException(new InvalidOperationException()), targetPath: directory.Combine("20260102_030405.highlight-010150-2.mp4"));
 		string path = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10)], cancellationToken);
 		await File.WriteAllBytesAsync(directory.Combine("20260102_030405.mp4"), [1], cancellationToken);
 

@@ -58,12 +58,12 @@ internal static class RecordingWriteBuffer
 					// 读取 Exception 把写盘端之后的失败标记为已观察
 					return task.Exception;
 				}, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-				throw new RecordingWriteException($"Writing the buffered recording data did not finish within {drainTimeout}.", AppLanguage.Current.RecordingWriteDrainTimedOut.ToString(drainTimeout.TotalSeconds.ToString("0.#", CultureInfo.CurrentCulture)), exception);
+				throw new RecordingWriteException($"Writing the buffered recording data did not finish within {drainTimeout}.", new RecordingWriteFailure.DrainTimedOut(drainTimeout), exception);
 			}
 
 			if (writer.IsStalled && receiveError is { SourceException: var stopped })
 			{
-				throw new RecordingWriteException($"The recording was stopped while {PauseThresholdMiB} MiB of received data was waiting for the disk.", AppLanguage.Current.RecordingWriteStalledOnStop.ToString(PauseThresholdMiB.ToString(CultureInfo.CurrentCulture)), stopped);
+				throw new RecordingWriteException($"The recording was stopped while {PauseThresholdMiB} MiB of received data was waiting for the disk.", new RecordingWriteFailure.StalledOnStop(PauseThresholdMiB), stopped);
 			}
 
 			receiveError?.Throw();

@@ -38,7 +38,8 @@ internal sealed class MediaToolAppService(IFFmpegTools ffmpegTools, IRecordingFi
 
 		_ = backgroundTasks.Enqueue
 		(
-			AppLanguage.Current.TaskCut.ToString(Path.GetFileName(input.Source)),
+			BackgroundTaskKind.Cut,
+			Path.GetFileName(input.Source),
 			FileOperations.GetQueueKey(input.Destination),
 			(context, token) => transcoder.CutAsync(input.Source, input.Destination, input.Start, input.End, context, token),
 			input.Source,
@@ -66,12 +67,10 @@ internal sealed class MediaToolAppService(IFFmpegTools ffmpegTools, IRecordingFi
 		IMediaTranscoder transcoder = await ffmpegTools.GetTranscoderAsync(cancellationToken);
 		EnsureValidPaths(request.Source, request.Destination);
 
-		string fileName = Path.GetFileName(request.Source);
-		string title = request.RepairFlv ? AppLanguage.Current.TaskRepairRemux.ToString(fileName) : AppLanguage.Current.TaskRemux.ToString(fileName);
-
 		return backgroundTasks.Enqueue
 		(
-			title,
+			request.RepairFlv ? BackgroundTaskKind.RepairRemux : BackgroundTaskKind.Remux,
+			Path.GetFileName(request.Source),
 			FileOperations.GetQueueKey(request.Destination),
 			async (context, token) =>
 			{

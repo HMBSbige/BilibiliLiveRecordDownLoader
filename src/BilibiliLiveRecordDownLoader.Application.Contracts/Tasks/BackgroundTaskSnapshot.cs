@@ -1,10 +1,11 @@
 namespace BilibiliLiveRecordDownLoader.Application.Contracts.Tasks;
 
-// Speed 与 FFmpeg 输出的 speed 含义相同
+// FileName 是源文件名，和 Kind 一起组成标题；Speed 与 FFmpeg 输出的 speed 含义相同
 public sealed record BackgroundTaskSnapshot
 (
 	Guid Id,
-	string Title,
+	BackgroundTaskKind Kind,
+	string FileName,
 	string? SourcePath,
 	string? TargetPath,
 	BackgroundTaskStatus Status,

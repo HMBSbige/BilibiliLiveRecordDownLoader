@@ -1,5 +1,4 @@
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
-using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -199,11 +198,12 @@ public sealed class RoomMasterPlaylistTest
 		loop.GoLive();
 
 		await loop.WaitUntilAsync(static snapshot => snapshot.LastError is not null);
+		RoomProblem.EndpointFailed? last = (loop.Snapshot.LastError as RoomProblem.StreamsUnavailable)?.Last;
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(Playlists(loop)).IsEquivalentTo([AvcOriginalPlaylist, HevcOriginalPlaylist, AvcBluRayPlaylist, AvcPlaylist, HevcPlaylist], CollectionOrdering.Matching);
-			await Assert.That(loop.Snapshot.LastError).Contains("Fmp4/Hevc a.test");
+			await Assert.That((last?.Stream, last?.Host)).IsEqualTo((new StreamCandidateDto.Listed(StreamFormat.Fmp4, StreamCodec.Hevc), "a.test"));
 			await Assert.That(loop.RecorderLogs.Where(static log => log.StartsWith("Failed to open", StringComparison.Ordinal))).Count().IsEqualTo(2);
 		}
 	}
@@ -255,7 +255,6 @@ public sealed class RoomMasterPlaylistTest
 	[Test]
 	public async Task VariantFailureNamesTheQualityLikeTheRoomListAsync(CancellationToken cancellationToken)
 	{
-		CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
 		await using RecordingLoopHarness loop = Loop(cancellationToken, Fmp4Streams(10000, 10000, 400, 250), static path => path is OriginalTrueColorPlaylist ? Text(LivePlaylist + "#EXT-X-ENDLIST\n") : null, MasterPlaylist.Replace("BILI-DISPLAY=\"原画真彩\"", "BILI-DISPLAY=\"2K 原画\"", StringComparison.Ordinal));
 		loop.QualityDescriptions = """[{"qn":25000,"desc":"原画真彩"},{"qn":10000,"desc":"原画"}]""";
 		loop.Settings = loop.Settings with { Quality = StreamQuality.OriginalTrueColor };
@@ -267,7 +266,7 @@ public sealed class RoomMasterPlaylistTest
 		{
 			await Assert.That(Playlists(loop).First()).IsEqualTo(OriginalTrueColorPlaylist);
 			await Assert.That(loop.Snapshot.Recording?.QualityNames[25000]).IsEqualTo("原画真彩");
-			await Assert.That(loop.Snapshot.LastError).Contains(AppLanguage.Current.RecordingVariantStream.ToString(StreamFormat.Fmp4, StreamCodec.Hevc, "原画真彩"));
+			await Assert.That((loop.Snapshot.LastError as RoomProblem.EndpointFailed)?.Stream).IsEqualTo(new StreamCandidateDto.Variant(StreamFormat.Fmp4, StreamCodec.Hevc, StreamQuality.OriginalTrueColor, "原画真彩"));
 		}
 	}
 

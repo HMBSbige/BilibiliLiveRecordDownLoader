@@ -1,4 +1,7 @@
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
+using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+using Microsoft.Extensions.Logging;
+using System.Collections.Concurrent;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
 
@@ -14,7 +17,7 @@ public sealed class BackgroundTaskAppServiceTest
 		TaskCompletionSource releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		List<string> started = [];
 
-		_ = service.Enqueue("first", "C:", async (_, cancellationToken) =>
+		_ = service.Enqueue(BackgroundTaskKind.Remux, "first", "C:", async (_, cancellationToken) =>
 		{
 			lock (started)
 			{
@@ -51,7 +54,7 @@ public sealed class BackgroundTaskAppServiceTest
 		TaskCompletionSource onC = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		TaskCompletionSource onD = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-		BackgroundTaskSnapshot[] finished = await Task.WhenAll(service.Enqueue("c", "C:", Meet(onC, onD)), service.Enqueue("d", "D:", Meet(onD, onC))).WaitAsync(WaitTimeout);
+		BackgroundTaskSnapshot[] finished = await Task.WhenAll(service.Enqueue(BackgroundTaskKind.Remux, "c", "C:", Meet(onC, onD)), service.Enqueue(BackgroundTaskKind.Remux, "d", "D:", Meet(onD, onC))).WaitAsync(WaitTimeout);
 
 		await Assert.That(finished.Select(static snapshot => snapshot.Status)).All(static status => status is BackgroundTaskStatus.Completed);
 
@@ -94,7 +97,7 @@ public sealed class BackgroundTaskAppServiceTest
 		bool ran = false;
 
 		await service.StopAsync();
-		BackgroundTaskSnapshot late = await service.Enqueue("late", "q", (_, _) =>
+		BackgroundTaskSnapshot late = await service.Enqueue(BackgroundTaskKind.Remux, "late", "q", (_, _) =>
 		{
 			ran = true;
 			return Task.CompletedTask;
@@ -131,7 +134,7 @@ public sealed class BackgroundTaskAppServiceTest
 		TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-		await service.Enqueue("done", "a", static (_, _) => Task.CompletedTask).WaitAsync(WaitTimeout);
+		await service.Enqueue(BackgroundTaskKind.Remux, "done", "a", static (_, _) => Task.CompletedTask).WaitAsync(WaitTimeout);
 		(Guid active, Task<BackgroundTaskSnapshot> completion) = Start(service, "active", "b", async (_, cancellationToken) =>
 		{
 			started.SetResult();
@@ -161,7 +164,7 @@ public sealed class BackgroundTaskAppServiceTest
 			Task enqueue = Task.Run(() =>
 			{
 				barrier.SignalAndWait();
-				_ = service.Enqueue("task", "q", static (_, cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken));
+				_ = service.Enqueue(BackgroundTaskKind.Remux, "task", "q", static (_, cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken));
 			});
 			Task stop = Task.Run(async () =>
 			{
@@ -180,15 +183,27 @@ public sealed class BackgroundTaskAppServiceTest
 	{
 		BackgroundTaskAppService service = CreateService();
 
-		BackgroundTaskSnapshot failed = await service.Enqueue("failing", "q", static (_, _) => throw new InvalidOperationException("boom")).WaitAsync(WaitTimeout);
+		BackgroundTaskSnapshot failed = await service.Enqueue(BackgroundTaskKind.Remux, "failing", "q", static (_, _) => throw new InvalidOperationException("boom")).WaitAsync(WaitTimeout);
 		List<Guid> completed = [];
 
 		for (int i = 0; i < BackgroundTaskAppService.MaxFinishedEntries + 5; i++)
 		{
-			completed.Add((await service.Enqueue("done", "q", static (_, _) => Task.CompletedTask).WaitAsync(WaitTimeout)).Id);
+			completed.Add((await service.Enqueue(BackgroundTaskKind.Remux, "done", "q", static (_, _) => Task.CompletedTask).WaitAsync(WaitTimeout)).Id);
 		}
 
 		await Assert.That(service.GetTasks().Select(static task => task.Id)).IsEquivalentTo([failed.Id, .. completed.Skip(5)], CollectionOrdering.Matching).Because("加入最后一个任务时它还在排队，结束后要等下次加入才裁剪");
+	}
+
+	[Test]
+	public async Task FailedTaskIsLoggedWithItsTitleAsync()
+	{
+		ListLogger logger = new();
+		BackgroundTaskAppService service = new(TimeProvider.System, logger);
+		InvalidOperationException failure = new("boom");
+
+		await service.Enqueue(BackgroundTaskKind.Cut, "live.flv", "q", (_, _) => Task.FromException(failure)).WaitAsync(WaitTimeout);
+
+		await Assert.That(logger.Entries).IsEquivalentTo([(LogLevel.Error, $"Task {AppLanguage.Current.TaskCut.ToString("live.flv")} failed", (Exception?)failure)], CollectionOrdering.Matching);
 	}
 
 	[Test]
@@ -197,14 +212,14 @@ public sealed class BackgroundTaskAppServiceTest
 		BackgroundTaskAppService service = CreateService();
 		TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-		Task<BackgroundTaskSnapshot> running = service.Enqueue("running", "q", (_, cancellationToken) =>
+		Task<BackgroundTaskSnapshot> running = service.Enqueue(BackgroundTaskKind.Remux, "running", "q", (_, cancellationToken) =>
 		{
 			TaskCompletionSource canceled = new();
 			cancellationToken.Register(() => canceled.TrySetCanceled(cancellationToken));
 			started.SetResult();
 			return canceled.Task;
 		});
-		Task<BackgroundTaskSnapshot> followUp = running.ContinueWith(_ => service.Enqueue("follow-up", "q", static (_, _) => Task.CompletedTask), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default).Unwrap();
+		Task<BackgroundTaskSnapshot> followUp = running.ContinueWith(_ => service.Enqueue(BackgroundTaskKind.Remux, "follow-up", "q", static (_, _) => Task.CompletedTask), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default).Unwrap();
 
 		await started.Task.WaitAsync(WaitTimeout);
 		await Task.Run(service.CancelAll).WaitAsync(WaitTimeout);
@@ -219,7 +234,7 @@ public sealed class BackgroundTaskAppServiceTest
 		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		StoppedSynchronizationContext ui = new();
 
-		(Task<BackgroundTaskSnapshot> first, Task<BackgroundTaskSnapshot> second) = ui.Run(() => (service.Enqueue("first", "q", (_, cancellationToken) => release.Task.WaitAsync(cancellationToken)), service.Enqueue("second", "q", static (_, _) => Task.CompletedTask)));
+		(Task<BackgroundTaskSnapshot> first, Task<BackgroundTaskSnapshot> second) = ui.Run(() => (service.Enqueue(BackgroundTaskKind.Remux, "first", "q", (_, cancellationToken) => release.Task.WaitAsync(cancellationToken)), service.Enqueue(BackgroundTaskKind.Remux, "second", "q", static (_, _) => Task.CompletedTask)));
 		release.SetResult();
 		BackgroundTaskSnapshot[] finished = await Task.WhenAll(first, second).WaitAsync(WaitTimeout);
 
@@ -264,9 +279,9 @@ public sealed class BackgroundTaskAppServiceTest
 		return new BackgroundTaskAppService(TimeProvider.System, NullLogger<BackgroundTaskAppService>.Instance);
 	}
 
-	private static (Guid Id, Task<BackgroundTaskSnapshot> Completion) Start(BackgroundTaskAppService service, string title, string queueKey, Func<BackgroundTaskContext, CancellationToken, Task> work)
+	private static (Guid Id, Task<BackgroundTaskSnapshot> Completion) Start(BackgroundTaskAppService service, string fileName, string queueKey, Func<BackgroundTaskContext, CancellationToken, Task> work)
 	{
-		Task<BackgroundTaskSnapshot> completion = service.Enqueue(title, queueKey, work);
+		Task<BackgroundTaskSnapshot> completion = service.Enqueue(BackgroundTaskKind.Remux, fileName, queueKey, work);
 		return (service.GetTasks()[^1].Id, completion);
 	}
 
@@ -278,5 +293,27 @@ public sealed class BackgroundTaskAppServiceTest
 	private static BackgroundTaskStatus Status(BackgroundTaskAppService service, Guid id)
 	{
 		return Snapshot(service, id).Status;
+	}
+
+	private sealed class ListLogger : ILogger<BackgroundTaskAppService>
+	{
+		private readonly ConcurrentQueue<(LogLevel Level, string Message, Exception? Exception)> _entries = new();
+
+		public IReadOnlyCollection<(LogLevel Level, string Message, Exception? Exception)> Entries => _entries;
+
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+		{
+			return null;
+		}
+
+		public bool IsEnabled(LogLevel logLevel)
+		{
+			return true;
+		}
+
+		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+		{
+			_entries.Enqueue((logLevel, formatter(state, exception), exception));
+		}
 	}
 }

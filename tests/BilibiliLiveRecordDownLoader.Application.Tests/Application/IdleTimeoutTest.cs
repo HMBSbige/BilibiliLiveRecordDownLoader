@@ -1,5 +1,4 @@
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
-using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.Infrastructure.Recording;
 using System.Net;
 using System.Text;
@@ -41,7 +40,7 @@ public sealed class IdleTimeoutTest
 
 		// 负载高时时钟可能先推过了空闲超时，录制循环还没处理完
 		await loop.WaitUntilAsync(static snapshot => snapshot.LastError is not null);
-		await Assert.That(loop.Snapshot.LastError).Contains(AppLanguage.Current.RecordingStreamIdle.ToString("17"));
+		await Assert.That(loop.Snapshot.LastError).IsEqualTo(new RoomProblem.EndpointFailed(new StreamCandidateDto.Listed(StreamFormat.Fmp4, StreamCodec.Avc), "a.test", new EndpointFailure.Idle(TimeSpan.FromSeconds(17))));
 	}
 
 	private static HttpResponseMessage RespondHls(HttpRequestMessage request)

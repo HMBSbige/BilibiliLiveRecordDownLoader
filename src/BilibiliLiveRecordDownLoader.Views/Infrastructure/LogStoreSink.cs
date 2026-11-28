@@ -22,7 +22,7 @@ internal sealed class LogStoreSink : ILogEventSink, ILogStore
 	public void Emit(LogEvent logEvent)
 	{
 		long? roomId = logEvent.Properties.GetValueOrDefault(LogProperties.RoomId) is ScalarValue { Value: long id } ? id : null;
-		string message = logEvent.RenderMessage(CultureInfo.CurrentCulture);
+		string message = logEvent.RenderMessage(AppLanguage.FormatCulture);
 
 		if (logEvent.Exception is { } exception)
 		{

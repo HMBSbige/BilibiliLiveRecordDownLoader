@@ -40,6 +40,7 @@ public sealed partial class TaskListViewModel : ViewModelBase
 	internal void StartMonitoring()
 	{
 		PollChanges(() => _taskAppService.Version, Refresh, RefreshInterval);
+		OnLanguageChanged(Refresh);
 	}
 
 	internal void Refresh()

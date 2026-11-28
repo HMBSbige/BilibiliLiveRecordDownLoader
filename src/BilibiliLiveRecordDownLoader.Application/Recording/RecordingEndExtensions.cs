@@ -13,18 +13,18 @@ internal static class RecordingEndExtensions
 			RecordingEnd.WriteFailed writeFailed => writeFailed.Exception.Message
 		};
 
-		public string DisplayText => end switch
+		public EndpointFailure Failure => end switch
 		{
-			RecordingEnd.Completed { Reason: StreamEndReason.Discontinuity } => AppLanguage.Current.RecordingStreamRestarted,
-			RecordingEnd.Completed => AppLanguage.Current.RecordingStreamEnded,
-			RecordingEnd.Idle idle => AppLanguage.Current.RecordingStreamIdle.ToString(idle.Timeout.TotalSeconds.ToString("0.#", CultureInfo.CurrentCulture)),
-			RecordingEnd.Faulted faulted => RecordingEnd.GetDisplayText(faulted.Exception),
-			RecordingEnd.WriteFailed writeFailed => writeFailed.Exception.DisplayText
+			RecordingEnd.Completed { Reason: StreamEndReason.Discontinuity } => new EndpointFailure.StreamRestarted(),
+			RecordingEnd.Completed => new EndpointFailure.StreamEnded(),
+			RecordingEnd.Idle idle => new EndpointFailure.Idle(idle.Timeout),
+			RecordingEnd.Faulted faulted => RecordingEnd.GetFailure(faulted.Exception),
+			RecordingEnd.WriteFailed writeFailed => new EndpointFailure.WriteFailed(writeFailed.Exception.Failure)
 		};
 
-		public static string GetDisplayText(Exception exception)
+		public static EndpointFailure GetFailure(Exception exception)
 		{
-			return exception is TimeoutException ? AppLanguage.Current.RecordingConnectionTimedOut : exception.Message;
+			return exception is TimeoutException ? new EndpointFailure.TimedOut() : new EndpointFailure.Other(exception.Message);
 		}
 	}
 }

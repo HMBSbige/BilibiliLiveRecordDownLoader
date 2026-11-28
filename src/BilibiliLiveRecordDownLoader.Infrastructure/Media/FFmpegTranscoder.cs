@@ -111,7 +111,7 @@ internal sealed partial class FFmpegTranscoder(FFmpegRunner runner, Func<string,
 		}
 		catch (FFmpegException exception)
 		{
-			throw new InvalidOperationException(AppLanguage.Current.FFmpegFailed.ToString(exception.ExitCode, exception.LastMessage ?? string.Empty), exception);
+			throw new InvalidOperationException(AppLanguage.Current.FFmpegFailed.ToString(exception.ExitCode.ToString(AppLanguage.FormatCulture), exception.LastMessage ?? string.Empty), exception);
 		}
 		finally
 		{

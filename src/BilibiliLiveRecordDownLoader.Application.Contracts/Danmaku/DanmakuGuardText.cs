@@ -1,5 +1,4 @@
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
-using System.Globalization;
 
 namespace BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 
@@ -10,8 +9,8 @@ public static class DanmakuGuardText
 		string name = FormatLevel(level);
 		return (months > 1, isRenewal) switch
 		{
-			(true, true) => AppLanguage.Current.DanmakuGuardRenewalMonthsText.ToString(name, months.ToString(CultureInfo.CurrentCulture)),
-			(true, false) => AppLanguage.Current.DanmakuGuardMonthsText.ToString(name, months.ToString(CultureInfo.CurrentCulture)),
+			(true, true) => AppLanguage.Current.DanmakuGuardRenewalMonthsText.ToString(name, months.ToString(AppLanguage.FormatCulture)),
+			(true, false) => AppLanguage.Current.DanmakuGuardMonthsText.ToString(name, months.ToString(AppLanguage.FormatCulture)),
 			(false, true) => AppLanguage.Current.DanmakuGuardRenewalText.ToString(name),
 			(false, false) => AppLanguage.Current.DanmakuGuardText.ToString(name)
 		};

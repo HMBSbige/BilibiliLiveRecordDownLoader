@@ -106,7 +106,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 		{
 			if (Catalog.Find(room.RoomId) is not null)
 			{
-				throw new UserFriendlyException(AppLanguage.Current.RoomAlreadyExists.ToString(room.RoomId));
+				throw new UserFriendlyException(AppLanguage.Current.RoomAlreadyExists.ToString(room.RoomId.ToString(AppLanguage.FormatCulture)));
 			}
 
 			RoomCatalog catalog = Catalog.Add(room);

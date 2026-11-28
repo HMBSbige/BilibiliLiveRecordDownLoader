@@ -20,6 +20,6 @@ internal sealed class RecordingMediaTools : IRecordingRemuxQueue
 		}
 
 		Remuxes.Enqueue(new QueuedRemux(source, destination, deleteSource, chapters));
-		return Task.FromResult(Task.FromResult(new BackgroundTaskSnapshot(Guid.NewGuid(), "remux", source, destination, BackgroundTaskStatus.Completed, 1, null, null)));
+		return Task.FromResult(Task.FromResult(new BackgroundTaskSnapshot(Guid.NewGuid(), BackgroundTaskKind.Remux, Path.GetFileName(source), source, destination, BackgroundTaskStatus.Completed, 1, null, null)));
 	}
 }

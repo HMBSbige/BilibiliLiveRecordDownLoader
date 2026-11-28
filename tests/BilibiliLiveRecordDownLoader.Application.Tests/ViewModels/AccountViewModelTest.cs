@@ -146,6 +146,35 @@ public sealed class AccountViewModelTest
 		}
 	}
 
+	// 每小时的检查在切换语言之前就已启动，之后的到期提醒和到期时间也要按新的格式区域性显示
+	[Test]
+	[NotInParallel]
+	public async Task HourlyCheckFormatsTheExpiryWithTheNewFormatCultureAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(CultureInfo.GetCultureInfo("en-US"), CultureInfo.GetCultureInfo("en-US"));
+		FakeTimeProvider time = new(new DateTimeOffset(2026, 11, 24, 0, 0, 0, TimeSpan.Zero));
+		DateTimeOffset expiresAt = time.GetUtcNow().AddDays(3);
+		FakeAccountAppService accounts = new() { IsLoggedIn = static (_, _) => Task.FromResult(true), ExpiresAt = time.GetUtcNow().AddDays(30) };
+		RecordingNotifications notifications = new();
+		using DialogHostViewModel dialogs = new();
+		using AccountViewModel viewModel = new(accounts, new SettingsAppService(new FakeConfigManager()), dialogs, notifications, time);
+
+		viewModel.StartAutoCheck();
+		await TestWait.UntilAsync(() => accounts.Checks == 1 && viewModel.IsLoggedIn is true, "the startup check finishes", cancellationToken);
+		// 日期格式和两种界面语言的默认格式都不同，能看出按的是格式区域性
+		CultureInfo german = CultureInfo.GetCultureInfo("de-DE");
+		AppLanguage.SetCurrent(CultureInfo.GetCultureInfo("zh-CN"), german);
+		(accounts.ExpiresAt, accounts.Renew) = (expiresAt, static () => CookieRenewal.Renewed);
+		time.Advance(AccountViewModel.AutoCheckInterval);
+		await TestWait.UntilAsync(() => !notifications.Shown.IsEmpty, "the hourly check shows the reminder", cancellationToken);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(notifications.Shown.Select(static shown => shown.Message)).IsEquivalentTo([AppLanguage.Current.LoginExpiringSoon.ToString(expiresAt.ToString("G", german))]);
+			await Assert.That(viewModel.ExpiryText).IsEqualTo(AppLanguage.Current.LoginExpiresAt.ToString(expiresAt.ToString("G", german), 3.ToString(german)));
+		}
+	}
+
 	// 现在是本地时间 23:30，一小时后到期就已是次日
 	[Test]
 	[Arguments(1, 1)]
@@ -253,7 +282,7 @@ public sealed class AccountViewModelTest
 
 		public Func<CookieRenewal> Renew { get; set; } = static () => CookieRenewal.Skipped;
 
-		public DateTimeOffset? ExpiresAt { get; init; }
+		public DateTimeOffset? ExpiresAt { get; set; }
 
 		public bool IsRenewable { get; init; } = true;
 

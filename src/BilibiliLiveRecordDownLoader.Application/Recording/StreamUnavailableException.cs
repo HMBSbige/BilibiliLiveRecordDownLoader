@@ -1,8 +1,8 @@
 namespace BilibiliLiveRecordDownLoader.Application.Recording;
 
-internal sealed class StreamUnavailableException(string message, string displayText, bool isStreamerSilent) : Exception(message)
+internal sealed class StreamUnavailableException(string message, RoomProblem problem, bool isStreamerSilent) : Exception(message)
 {
-	public string DisplayText { get; } = displayText;
+	public RoomProblem Problem { get; } = problem;
 
 	public bool IsStreamerSilent { get; } = isStreamerSilent;
 }
