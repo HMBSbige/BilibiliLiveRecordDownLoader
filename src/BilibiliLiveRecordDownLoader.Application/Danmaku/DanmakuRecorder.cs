@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading.Channels;
 
@@ -10,37 +9,27 @@ namespace BilibiliLiveRecordDownLoader.Application.Danmaku;
 /// </summary>
 internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore files, IRecordingFileSystem fileSystem, TimeProvider timeProvider, ILogger logger, DanmakuReceiveOptions options, Action<bool> onRecordingChanged)
 {
-	// 未登录通知紧跟在认证之后，等它再写连接记录，免得一次连接写两条
-	internal static readonly TimeSpan LoginNoticeWait = TimeSpan.FromSeconds(2);
-
 	private static readonly TimeSpan AheadCheckInterval = TimeSpan.FromSeconds(1);
 
 	private const int CompletedCapacity = 32;
 
-	private readonly OrderedDictionary<string, Sink.Video?> _videoSinks = new(StringComparer.Ordinal);
+	private readonly OrderedDictionary<string, DanmakuSink.Video?> _videoSinks = new(StringComparer.Ordinal);
 	private readonly HashSet<string> _closedVideoPaths = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, DanmakuSegment?> _completed = new(StringComparer.Ordinal);
 	private readonly Queue<string> _completedOrder = new();
-	private readonly ConcurrentDictionary<string, byte> _openPaths = new(StringComparer.OrdinalIgnoreCase);
-	private VideoRun? _video;
-	private TextRun? _text;
-	private IRawDanmakuWriter? _raw;
-	private string? _rawStem;
-
-	private bool _rawAwaitsConnection;
-
-	private DanmakuMessage.Connected? _connection;
-	private bool _isMasked;
-	private DanmakuMessage.Connected? _pendingConnection;
-	private long _pendingSince;
+	private readonly DanmakuOpenFiles _openFiles = new();
+	private readonly DanmakuFileConnection _fileConnection = new(timeProvider);
+	private readonly RawDanmakuArchive _raw = new(files, options, logger);
+	private DanmakuVideoRun? _video;
+	private DanmakuTextRun? _text;
 	private bool _isRecording;
 
 	public bool IsWriting(string path)
 	{
-		return _openPaths.ContainsKey(Path.GetFullPath(path));
+		return _openFiles.Contains(path);
 	}
 
-	private IEnumerable<Sink> OpenSinks => _videoSinks.Values.OfType<Sink>().Concat(_text is { File: { } sink } ? [sink] : []);
+	private IEnumerable<DanmakuSink> OpenSinks => _videoSinks.Values.OfType<DanmakuSink>().Concat(_text is { File: { } sink } ? [sink] : []);
 
 	public async Task RunAsync(ChannelReader<DanmakuWork> reader, Action<DanmakuWork> onDequeued, CancellationToken cancellationToken)
 	{
@@ -83,29 +72,25 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 			await WriteAwaitedConnectionAsync();
 			await EndVideoAsync();
 			await StopTextAsync();
-			await EndSessionAsync();
+			await _raw.EndSessionAsync();
 		}
 	}
 
 	// 不按时间轴放置：录制已经结束，放置可能等不到结果
 	private async Task WriteAwaitedConnectionAsync()
 	{
-		if (_pendingConnection is not { } connected)
+		if (_fileConnection.PendingConnection is not { } connected)
 		{
 			return;
 		}
 
-		foreach (Sink sink in OpenSinks.Where(static sink => sink.AwaitsConnection).ToArray())
+		foreach (DanmakuSink sink in OpenSinks.Where(static sink => sink.AwaitsConnection).ToArray())
 		{
 			sink.AwaitsConnection = false;
 			await WriteAsync(sink, new DanmakuRecord.Connection(FromFileTime(sink, TimeSpan.Zero), connected.IsAnonymous, false), CancellationToken.None);
 		}
 
-		if (_rawAwaitsConnection && _raw is not null)
-		{
-			_rawAwaitsConnection = false;
-			await GuardRawAsync(_raw.WriteConnectedAsync(connected.ReceivedAt.UtcTime, connected.IsAnonymous, false, CancellationToken.None));
-		}
+		await _raw.WriteAwaitedConnectionAsync(connected);
 	}
 
 	private async ValueTask<DanmakuWork?> ReadAsync(ChannelReader<DanmakuWork> reader, CancellationToken cancellationToken)
@@ -167,7 +152,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 	{
 		TimeSpan? due = _text is { File: { IsFailed: false } text } ? text.Writer.FlushDueIn : null;
 
-		foreach (Sink.Video? sink in _videoSinks.Values)
+		foreach (DanmakuSink.Video? sink in _videoSinks.Values)
 		{
 			if (sink is { IsFailed: false })
 			{
@@ -181,13 +166,8 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 			}
 		}
 
-		due = Min(due, _raw?.FlushDueIn);
-
-		if (_pendingConnection is not null)
-		{
-			TimeSpan remaining = LoginNoticeWait - timeProvider.GetElapsedTime(_pendingSince);
-			due = Min(due, remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
-		}
+		due = Min(due, _raw.FlushDueIn);
+		due = Min(due, _fileConnection.LoginNoticeDueIn);
 
 		return due;
 
@@ -203,14 +183,14 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 
 	private async Task FlushDueAsync(CancellationToken cancellationToken)
 	{
-		if (_pendingConnection is not null && timeProvider.GetElapsedTime(_pendingSince) >= LoginNoticeWait)
+		if (_fileConnection.IsLoginNoticeWaitOver)
 		{
 			await FlushConnectionAsync(false, cancellationToken);
 		}
 
-		foreach (Sink sink in OpenSinks.Where(static sink => !sink.IsFailed).ToArray())
+		foreach (DanmakuSink sink in OpenSinks.Where(static sink => !sink.IsFailed).ToArray())
 		{
-			if (sink is Sink.Video video)
+			if (sink is DanmakuSink.Video video)
 			{
 				await ReleaseAsync(video, null, cancellationToken);
 			}
@@ -218,16 +198,13 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 			await GuardAsync(sink, sink.Writer.FlushIfDueAsync(cancellationToken));
 		}
 
-		if (_raw is not null)
-		{
-			await GuardRawAsync(_raw.FlushIfDueAsync(cancellationToken));
-		}
+		await _raw.FlushIfDueAsync(cancellationToken);
 	}
 
 	private async Task ProcessAsync(DanmakuWork work, CancellationToken cancellationToken)
 	{
 		// 原始的未登录通知排在解析出的之前；开播时开始记录常落在认证和通知之间，只开文件的工作也不急着写
-		if (_pendingConnection is not null && work is not DanmakuWork.Received { Message: DanmakuMessage.LoginNotice or DanmakuMessage.Raw } && !OnlyOpensFiles(work))
+		if (_fileConnection.PendingConnection is not null && work is not DanmakuWork.Received { Message: DanmakuMessage.LoginNotice or DanmakuMessage.Raw } && !OnlyOpensFiles(work))
 		{
 			await FlushConnectionAsync(false, cancellationToken);
 		}
@@ -254,7 +231,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 				await StopTextAsync();
 				await EndVideoAsync();
 				DanmakuRunSettings settings = await started.Run.GetSettingsAsync(cancellationToken);
-				_video = new VideoRun(started.Timeline, started.Run, settings);
+				_video = new DanmakuVideoRun(started.Timeline, started.Run, settings);
 				await StartSegmentAsync(started.Path, started.Timestamp, cancellationToken);
 				break;
 			}
@@ -286,7 +263,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 
 				if (settings.Profile.IsEnabled)
 				{
-					_text = new TextRun(started.Run);
+					_text = new DanmakuTextRun(started.Run);
 					_text.File = await OpenTextSinkAsync(_text, settings, started.Timestamp, null, cancellationToken);
 				}
 
@@ -304,7 +281,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 			}
 			case DanmakuWork.SessionEnded:
 			{
-				await EndSessionAsync();
+				await _raw.EndSessionAsync();
 				break;
 			}
 			default:
@@ -313,7 +290,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 			}
 		}
 
-		await WriteRawConnectionAsync(cancellationToken);
+		await _raw.WriteConnectionAsync(_fileConnection, cancellationToken);
 		UpdateRecording();
 	}
 
@@ -334,43 +311,32 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		{
 			case DanmakuMessage.Connected connected:
 			{
-				_pendingConnection = connected;
-				_pendingSince = timeProvider.GetTimestamp();
-
-				if (_raw is not null)
-				{
-					_rawAwaitsConnection = false;
-					await GuardRawAsync(_raw.WriteConnectedAsync(connected.ReceivedAt.UtcTime, connected.IsAnonymous, null, cancellationToken));
-				}
-
+				_fileConnection.OnConnected(connected);
+				await _raw.WriteConnectedAsync(connected, cancellationToken);
 				break;
 			}
 			case DanmakuMessage.LoginNotice notice:
 			{
-				if (_pendingConnection is not null)
+				if (_fileConnection.PendingConnection is not null)
 				{
 					await FlushConnectionAsync(true, cancellationToken);
 				}
-				else if (_connection is { } connection && !_isMasked)
+				else if (_fileConnection.UnmaskedConnection is { } connection)
 				{
-					// 先补记再改 _isMasked，放置时新建的文件按补记之前的状态开头
+					// 先补记再改 IsMasked，放置时新建的文件按补记之前的状态开头
 					if (await PlaceAsync(notice.ReceivedAt.Timestamp, cancellationToken) is ({ } sink, var time))
 					{
 						await WriteAsync(sink, new DanmakuRecord.Connection(time, connection.IsAnonymous, true), cancellationToken);
 					}
 
-					_isMasked = true;
+					_fileConnection.Mask();
 				}
 
 				break;
 			}
 			case DanmakuMessage.Raw raw:
 			{
-				if (_raw is not null)
-				{
-					await GuardRawAsync(_raw.WriteAsync(raw.ReceivedAt.UtcTime, raw.Command, raw.Json.Span, cancellationToken));
-				}
-
+				await _raw.WriteAsync(raw, cancellationToken);
 				break;
 			}
 			case DanmakuMessage.Comment or DanmakuMessage.SuperChat or DanmakuMessage.SuperChatDeleted or DanmakuMessage.Gift or DanmakuMessage.GuardBought:
@@ -396,31 +362,25 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 
 	private async Task FlushConnectionAsync(bool masked, CancellationToken cancellationToken)
 	{
-		if (_pendingConnection is not { } connected)
+		// 放置之后才改 Connection：放置时新建的文件开头还是连接确定之前的状态，也不算在等连接记录
+		if (_fileConnection.TakePendingConnection() is not { } connected)
 		{
 			return;
 		}
 
-		// 放置之后才改 _connection：放置时新建的文件开头还是连接确定之前的状态，也不算在等连接记录
-		_pendingConnection = null;
-
 		// 打开的文件都在等它时，接收时刻早于所有文件，不必放置
-		Sink[] awaiting = [.. OpenSinks.Where(static sink => sink.AwaitsConnection)];
-		bool isRawOpen = _raw is not null;
-		(Sink Sink, TimeSpan Time)? placed = awaiting.Length > 0 && OpenSinks.All(static sink => sink.AwaitsConnection) ? null : await PlaceAsync(connected.ReceivedAt.Timestamp, cancellationToken);
-		_connection = connected;
-		_isMasked = masked;
+		DanmakuSink[] awaiting = [.. OpenSinks.Where(static sink => sink.AwaitsConnection)];
+		bool isRawOpen = _raw.IsOpen;
+		(DanmakuSink DanmakuSink, TimeSpan Time)? placed = awaiting.Length > 0 && OpenSinks.All(static sink => sink.AwaitsConnection) ? null : await PlaceAsync(connected.ReceivedAt.Timestamp, cancellationToken);
+		_fileConnection.Confirm(connected, masked);
+		await _raw.OnConnectionConfirmedAsync(isRawOpen, _fileConnection, cancellationToken);
 
-		// 放置时才打开的原始消息文件打开时还不算连着
-		_rawAwaitsConnection |= !isRawOpen && _raw is not null;
-		await WriteRawConnectionAsync(cancellationToken);
-
-		foreach (Sink sink in OpenSinks.Where(static sink => sink.GapStart is not null).ToArray())
+		foreach (DanmakuSink sink in OpenSinks.Where(static sink => sink.GapStart is not null).ToArray())
 		{
 			await CloseGapAsync(sink, placed is ({ } target, var time) && ReferenceEquals(target, sink) ? time : null, cancellationToken);
 		}
 
-		foreach (Sink sink in awaiting)
+		foreach (DanmakuSink sink in awaiting)
 		{
 			sink.AwaitsConnection = false;
 
@@ -438,22 +398,17 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 
 	private async Task DisconnectAsync(DanmakuReceiveTime time, CancellationToken cancellationToken)
 	{
-		if (_connection is null)
+		if (_fileConnection.Connection is null)
 		{
 			return;
 		}
 
 		// 先放置再改状态：放置时新建的文件开头还连着
-		(Sink Sink, TimeSpan Time)? placed = await PlaceAsync(time.Timestamp, cancellationToken);
-		await WriteRawConnectionAsync(cancellationToken);
+		(DanmakuSink DanmakuSink, TimeSpan Time)? placed = await PlaceAsync(time.Timestamp, cancellationToken);
+		await _raw.WriteConnectionAsync(_fileConnection, cancellationToken);
+		await _raw.WriteDisconnectedAsync(time.UtcTime, cancellationToken);
 
-		if (_raw is not null)
-		{
-			await GuardRawAsync(_raw.WriteDisconnectedAsync(time.UtcTime, cancellationToken));
-		}
-
-		_connection = null;
-		_isMasked = false;
+		_fileConnection.OnDisconnected();
 
 		if (placed is ({ } sink, var position))
 		{
@@ -482,7 +437,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		}
 	}
 
-	private async ValueTask<(Sink Sink, TimeSpan Time)?> PlaceAsync(long timestamp, CancellationToken cancellationToken)
+	private async ValueTask<(DanmakuSink DanmakuSink, TimeSpan Time)?> PlaceAsync(long timestamp, CancellationToken cancellationToken)
 	{
 		if (_text is { File: { } textSink })
 		{
@@ -502,7 +457,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		}
 
 		// 写盘端已经开始新的一段、段开始的通知还排在后面，或者段中途才打开录弹幕；画面开头的时刻从这一条的位置往回推
-		Sink.Video? sink = _videoSinks.TryGetValue(position.Path, out Sink.Video? known) ? known : await AddVideoSinkAsync(video, position.Path, timeProvider.GetLocalNow() - timeProvider.GetElapsedTime(timestamp) - position.Time, cancellationToken);
+		DanmakuSink.Video? sink = _videoSinks.TryGetValue(position.Path, out DanmakuSink.Video? known) ? known : await AddVideoSinkAsync(video, position.Path, timeProvider.GetLocalNow() - timeProvider.GetElapsedTime(timestamp) - position.Time, cancellationToken);
 		return sink is { IsFailed: false } ? (sink, position.Time) : null;
 	}
 
@@ -521,14 +476,14 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 
 		if (!video.Settings.Profile.IsEnabled)
 		{
-			await CloseRawAsync(true);
+			await _raw.CloseAsync();
 		}
 	}
 
 	// 没录弹幕的段也登记，又打开录弹幕之前不再为它建文件；start 是画面开头对应的本地时刻
-	private async Task<Sink.Video?> AddVideoSinkAsync(VideoRun video, string path, DateTimeOffset start, CancellationToken cancellationToken)
+	private async Task<DanmakuSink.Video?> AddVideoSinkAsync(DanmakuVideoRun video, string path, DateTimeOffset start, CancellationToken cancellationToken)
 	{
-		Sink.Video? sink = video.Settings.Profile.IsEnabled ? await OpenVideoSinkAsync(video, path, start, cancellationToken) : null;
+		DanmakuSink.Video? sink = video.Settings.Profile.IsEnabled ? await OpenVideoSinkAsync(video, path, start, cancellationToken) : null;
 
 		// DeliverSpillAsync 按登记的先后找下一段，先登记
 		_videoSinks[path] = sink;
@@ -540,7 +495,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 	{
 		_closedVideoPaths.Add(path);
 
-		if (_videoSinks.Remove(path, out Sink.Video? sink))
+		if (_videoSinks.Remove(path, out DanmakuSink.Video? sink))
 		{
 			DanmakuSegment? segment = await CloseVideoSinkAsync(path, sink);
 			await DeliverSpillAsync();
@@ -559,7 +514,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 
 		while (_videoSinks.Count > 0)
 		{
-			(string path, Sink.Video? sink) = _videoSinks.GetAt(0);
+			(string path, DanmakuSink.Video? sink) = _videoSinks.GetAt(0);
 			_videoSinks.RemoveAt(0);
 			await CloseVideoSinkAsync(path, sink);
 			await DeliverSpillAsync();
@@ -584,7 +539,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		_video = null;
 	}
 
-	private async Task<DanmakuSegment?> CloseVideoSinkAsync(string path, Sink.Video? sink)
+	private async Task<DanmakuSegment?> CloseVideoSinkAsync(string path, DanmakuSink.Video? sink)
 	{
 		DanmakuSegment? segment = sink is null ? null : await CloseSinkAsync(sink, sink.GetDuration(), sink.Run.Timeline.GetResolution(sink.VideoPath));
 		Remember(path, segment);
@@ -601,12 +556,6 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		_text = null;
 	}
 
-	private async Task EndSessionAsync()
-	{
-		await CloseRawAsync(true);
-		_rawStem = null;
-	}
-
 	// 关了录弹幕时文件只暂停、到段结束才关闭，后处理要拿到整段的时长
 	private async Task ApplySettingsAsync(CancellationToken cancellationToken)
 	{
@@ -619,7 +568,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		video.Settings = await video.Run.GetSettingsAsync(cancellationToken);
 		bool isEnabled = video.Settings.Profile.IsEnabled;
 
-		foreach ((string path, Sink.Video? sink) in _videoSinks.ToArray())
+		foreach ((string path, DanmakuSink.Video? sink) in _videoSinks.ToArray())
 		{
 			if (sink is not null)
 			{
@@ -633,20 +582,20 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 
 		if (!isEnabled)
 		{
-			await CloseRawAsync(true);
+			await _raw.CloseAsync();
 		}
-		else if (!wasEnabled && _rawStem is { } stem)
+		else if (!wasEnabled)
 		{
-			await OpenRawAsync(stem, video.Settings.Profile.SaveRaw);
+			await _raw.ReopenAsync(video.Settings.Profile.SaveRaw, _fileConnection);
 		}
 	}
 
-	private async Task<Sink.Video?> OpenVideoSinkAsync(VideoRun video, string videoPath, DateTimeOffset start, CancellationToken cancellationToken)
+	private async Task<DanmakuSink.Video?> OpenVideoSinkAsync(DanmakuVideoRun video, string videoPath, DateTimeOffset start, CancellationToken cancellationToken)
 	{
 		string stem = RecordingFileLayout.GetStem(videoPath);
 		DanmakuRunSettings settings = video.Settings;
 		DanmakuFileHeader header = video.Run.CreateHeader() with { RecordStartTime = start, Offset = settings.Profile.Offset };
-		return await OpenSinkAsync(stem, header, settings, (path, writer) => new Sink.Video(path, writer, settings.Profile, video, videoPath), cancellationToken);
+		return await OpenSinkAsync(stem, header, settings, (path, writer) => new DanmakuSink.Video(path, writer, settings.Profile, video, videoPath), cancellationToken);
 	}
 
 	// 只交给紧接着的一段，时间已经按它换算；它没有弹幕文件时丢掉，不能顺延到更后面的段
@@ -671,7 +620,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 	}
 
 	// start 是房间决定开始或换文件的时刻，处理到时可能已经过了一会儿；title 是换文件时的新标题
-	private async Task<Sink.Text?> OpenTextSinkAsync(TextRun text, DanmakuRunSettings settings, long start, string? title, CancellationToken cancellationToken)
+	private async Task<DanmakuSink.Text?> OpenTextSinkAsync(DanmakuTextRun text, DanmakuRunSettings settings, long start, string? title, CancellationToken cancellationToken)
 	{
 		DateTimeOffset startTime = timeProvider.GetLocalNow() - timeProvider.GetElapsedTime(start);
 		DanmakuFileHeader header = text.Run.CreateHeader();
@@ -689,18 +638,17 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 			return null;
 		}
 
-		return await OpenSinkAsync(stem, header, settings, (path, writer) => new Sink.Text(path, writer, settings.Profile, start), cancellationToken);
+		return await OpenSinkAsync(stem, header, settings, (path, writer) => new DanmakuSink.Text(path, writer, settings.Profile, start), cancellationToken);
 	}
 
-	private async Task<TSink?> OpenSinkAsync<TSink>(string stem, DanmakuFileHeader header, DanmakuRunSettings settings, Func<string, IDanmakuWriter, TSink> create, CancellationToken cancellationToken) where TSink : Sink
+	private async Task<TSink?> OpenSinkAsync<TSink>(string stem, DanmakuFileHeader header, DanmakuRunSettings settings, Func<string, IDanmakuWriter, TSink> create, CancellationToken cancellationToken) where TSink : DanmakuSink
 	{
 		string path = stem + RecordingFileLayout.DanmakuExtension;
-		string fullPath = Path.GetFullPath(path);
 		header = header with { Version = AppVersion.Current };
 		IDanmakuWriter writer;
 
 		// 文件一建出来就可能被改写偏移，先登记再建
-		bool isRegistered = _openPaths.TryAdd(fullPath, 0);
+		bool isRegistered = _openFiles.TryAdd(path);
 
 		try
 		{
@@ -710,7 +658,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		{
 			if (isRegistered)
 			{
-				_openPaths.TryRemove(fullPath, out _);
+				_openFiles.Remove(path);
 			}
 
 			if (exception is not (IOException or UnauthorizedAccessException))
@@ -726,91 +674,34 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		TSink sink = create(path, writer);
 		sink.Title = header.Title;
 
-		if (_pendingConnection is not null)
+		switch (_fileConnection.StartOfNewFile())
 		{
-			sink.AwaitsConnection = true;
-		}
-		else if (_connection is { } connection)
-		{
-			await WriteAsync(sink, new DanmakuRecord.Connection(FromFileTime(sink, TimeSpan.Zero), connection.IsAnonymous, _isMasked), cancellationToken);
-		}
-		else
-		{
-			sink.GapStart = FromFileTime(sink, TimeSpan.Zero);
+			case DanmakuFileConnection.FileStart.AwaitingConnection:
+			{
+				sink.AwaitsConnection = true;
+				break;
+			}
+			case DanmakuFileConnection.FileStart.Connected(var anonymous, var masked):
+			{
+				await WriteAsync(sink, new DanmakuRecord.Connection(FromFileTime(sink, TimeSpan.Zero), anonymous, masked), cancellationToken);
+				break;
+			}
+			case DanmakuFileConnection.FileStart.Disconnected:
+			{
+				sink.GapStart = FromFileTime(sink, TimeSpan.Zero);
+				break;
+			}
+			default:
+			{
+				throw new UnreachableException();
+			}
 		}
 
-		await OpenRawAsync(stem, settings.Profile.SaveRaw);
+		await _raw.OpenAsync(stem, settings.Profile.SaveRaw, _fileConnection);
 		return sink;
 	}
 
-	private async Task OpenRawAsync(string stem, bool isEnabled)
-	{
-		if (!isEnabled)
-		{
-			await CloseRawAsync(true);
-			return;
-		}
-
-		if (_raw is null)
-		{
-			string path = (_rawStem ??= stem) + RecordingFileLayout.RawDanmakuExtension;
-
-			try
-			{
-				_raw = files.OpenRaw(path);
-			}
-			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-			{
-				LogOpenFailed(logger, exception, path);
-			}
-
-			_rawAwaitsConnection = _raw is not null && (_pendingConnection is not null || _connection is not null);
-		}
-
-		options.IncludeRaw = _raw is not null;
-	}
-
-	private async Task WriteRawConnectionAsync(CancellationToken cancellationToken)
-	{
-		if (!_rawAwaitsConnection || _pendingConnection is not null || _connection is not { } connection)
-		{
-			return;
-		}
-
-		_rawAwaitsConnection = false;
-
-		if (_raw is not null)
-		{
-			await GuardRawAsync(_raw.WriteConnectedAsync(connection.ReceivedAt.UtcTime, connection.IsAnonymous, _isMasked, cancellationToken));
-		}
-	}
-
-	private async Task CloseRawAsync(bool logFailure)
-	{
-		options.IncludeRaw = false;
-		_rawAwaitsConnection = false;
-
-		if (_raw is not { } raw)
-		{
-			return;
-		}
-
-		_raw = null;
-
-		try
-		{
-			await raw.DisposeAsync();
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-		{
-			if (logFailure)
-			{
-				LogRawWriteFailed(logger, exception);
-			}
-		}
-	}
-
-	private async Task<DanmakuSegment?> CloseSinkAsync(Sink sink, TimeSpan? duration, VideoResolution? resolution)
+	private async Task<DanmakuSegment?> CloseSinkAsync(DanmakuSink sink, TimeSpan? duration, VideoResolution? resolution)
 	{
 		if (_text is not null && ReferenceEquals(sink, _text.File))
 		{
@@ -819,12 +710,12 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 
 		try
 		{
-			if (sink is Sink.Video video)
+			if (sink is DanmakuSink.Video video)
 			{
 				// 读不到时长时全部写出，剩下的都在这一段末尾之后，换算成下一段的时间
 				TimeSpan end = duration ?? TimeSpan.MaxValue;
 				await ReleaseAsync(video, end, CancellationToken.None);
-				video.Run.Spill.AddRange(video.Ahead.Select(record => record.Shift(-end)));
+				video.Run.Spill.AddRange(video.Ahead.Select(record => DanmakuSegmentTiming.ToNextSegment(record, end)));
 				video.Ahead.Clear();
 			}
 
@@ -832,7 +723,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 			{
 				await CloseGapAsync(sink, duration is { } end ? FromFileTime(sink, end) : null, CancellationToken.None);
 
-				if (sink is Sink.Video gapped)
+				if (sink is DanmakuSink.Video gapped)
 				{
 					await ReleaseAsync(gapped, TimeSpan.MaxValue, CancellationToken.None);
 				}
@@ -852,7 +743,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		finally
 		{
 			// 最后几条写完、文件关上之后才能改写偏移
-			_openPaths.TryRemove(Path.GetFullPath(sink.Path), out _);
+			_openFiles.Remove(sink.Path);
 		}
 
 		LogFileFinished(logger, sink.Path, sink.Writer.WrittenCount);
@@ -860,7 +751,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 	}
 
 	// end 为 null 时到这个文件已知的末尾
-	private async Task CloseGapAsync(Sink sink, TimeSpan? end, CancellationToken cancellationToken)
+	private async Task CloseGapAsync(DanmakuSink sink, TimeSpan? end, CancellationToken cancellationToken)
 	{
 		if (sink.GapStart is not { } start)
 		{
@@ -868,7 +759,11 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		}
 
 		sink.GapStart = null;
-		TimeSpan finish = end ?? (sink is Sink.Video video && video.GetDuration() is { } duration && FromFileTime(sink, duration) is var last && last > sink.LastTime ? last : sink.LastTime);
+		TimeSpan finish = end ?? sink switch
+		{
+			DanmakuSink.Video video => DanmakuSegmentTiming.GetGapEnd(video.GetDuration(), video.Profile.Offset, sink.LastTime),
+			DanmakuSink.Text => sink.LastTime
+		};
 
 		if (finish > start)
 		{
@@ -876,18 +771,18 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		}
 	}
 
-	// 写入者会加上偏移，画面的开头和末尾要先减去偏移，写进文件时才对得上
-	private static TimeSpan FromFileTime(Sink sink, TimeSpan time)
+	// 仅弹幕文件头里的偏移是 0，不用配置的偏移
+	private static TimeSpan FromFileTime(DanmakuSink sink, TimeSpan time)
 	{
 		return sink switch
 		{
-			Sink.Video video => time - video.Profile.Offset,
-			Sink.Text => time
+			DanmakuSink.Video video => DanmakuSegmentTiming.FromFileTime(time, video.Profile.Offset),
+			DanmakuSink.Text => time
 		};
 	}
 
 	// 跟着视频的位置从最后到达的画面往后推，可能推过这一段最后一帧，先压着等画面追上或段关闭
-	private async Task WriteAsync(Sink sink, DanmakuRecord record, CancellationToken cancellationToken)
+	private async Task WriteAsync(DanmakuSink sink, DanmakuRecord record, CancellationToken cancellationToken)
 	{
 		if (sink.IsFailed)
 		{
@@ -896,12 +791,12 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 
 		switch (sink)
 		{
-			case Sink.Text:
+			case DanmakuSink.Text:
 			{
 				await WriteNowAsync(sink, record, cancellationToken);
 				break;
 			}
-			case Sink.Video video:
+			case DanmakuSink.Video video:
 			{
 				video.Ahead.Add(record);
 				await ReleaseAsync(video, null, cancellationToken);
@@ -914,9 +809,8 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		}
 	}
 
-	// end 为 null 时按这一段目前的时长，读不到时长时全部写出；按加上偏移的时间比，否则正偏移会把段尾的弹幕写到画面结束之后
-	// 按接收顺序取前缀：时间轴重新对齐时位置可能比前一条早零点几秒，读的一方都会按时间排序
-	private async Task ReleaseAsync(Sink.Video sink, TimeSpan? end, CancellationToken cancellationToken)
+	// end 为 null 时按这一段目前的时长，读不到时长时全部写出
+	private async Task ReleaseAsync(DanmakuSink.Video sink, TimeSpan? end, CancellationToken cancellationToken)
 	{
 		// 前一段还没关时它的末尾可能还要接过来，先不写；还没登记的是最新的一段
 		if (sink.Ahead.Count is 0 || end is null && HasOpenSinkBefore(sink))
@@ -925,12 +819,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		}
 
 		TimeSpan? limit = end ?? sink.GetDuration();
-		int count = 0;
-
-		while (count < sink.Ahead.Count && (limit is not { } value || sink.Ahead[count].Time + sink.Profile.Offset <= value))
-		{
-			++count;
-		}
+		int count = DanmakuSegmentTiming.CountWritable(sink.Ahead, sink.Profile.Offset, limit);
 
 		// 中途抛出时也要移出，否则已交给写入器的记录在关闭这一段时会再写一遍
 		try
@@ -946,9 +835,9 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		}
 	}
 
-	private bool HasOpenSinkBefore(Sink.Video sink)
+	private bool HasOpenSinkBefore(DanmakuSink.Video sink)
 	{
-		foreach (Sink.Video? other in _videoSinks.Values)
+		foreach (DanmakuSink.Video? other in _videoSinks.Values)
 		{
 			if (ReferenceEquals(other, sink))
 			{
@@ -964,7 +853,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		return false;
 	}
 
-	private async Task WriteNowAsync(Sink sink, DanmakuRecord record, CancellationToken cancellationToken)
+	private async Task WriteNowAsync(DanmakuSink sink, DanmakuRecord record, CancellationToken cancellationToken)
 	{
 		if (sink.IsFailed)
 		{
@@ -976,7 +865,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 	}
 
 	// 失败后不再写这个文件，但待写内容留着，关闭时从原位置重写，让文件尽量以 </i> 结尾
-	private async Task GuardAsync(Sink sink, ValueTask write)
+	private async Task GuardAsync(DanmakuSink sink, ValueTask write)
 	{
 		try
 		{
@@ -986,19 +875,6 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 		{
 			sink.IsFailed = true;
 			LogWriteFailed(logger, exception, sink.Path);
-		}
-	}
-
-	private async Task GuardRawAsync(ValueTask write)
-	{
-		try
-		{
-			await write;
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-		{
-			LogRawWriteFailed(logger, exception);
-			await CloseRawAsync(false);
 		}
 	}
 
@@ -1019,7 +895,7 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 	{
 		bool isRecording = _text is { File: { IsFailed: false, IsPaused: false } };
 
-		foreach (Sink.Video? sink in _videoSinks.Values)
+		foreach (DanmakuSink.Video? sink in _videoSinks.Values)
 		{
 			isRecording |= sink is { IsFailed: false, IsPaused: false };
 		}
@@ -1029,69 +905,6 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 			_isRecording = isRecording;
 			onRecordingChanged(isRecording);
 		}
-	}
-
-	private closed class Sink(string path, IDanmakuWriter writer, DanmakuProfile profile)
-	{
-		public string Path { get; } = path;
-
-		public IDanmakuWriter Writer { get; } = writer;
-
-		public DanmakuProfile Profile { get; } = profile;
-
-		public string Title { get; set; } = string.Empty;
-
-		public TimeSpan? GapStart { get; set; }
-
-		public bool AwaitsConnection { get; set; }
-
-		public TimeSpan LastTime { get; set; }
-
-		public bool IsFailed { get; set; }
-
-		public bool IsPaused { get; set; }
-
-		public sealed class Video(string path, IDanmakuWriter writer, DanmakuProfile profile, VideoRun run, string videoPath) : Sink(path, writer, profile)
-		{
-			public VideoRun Run { get; } = run;
-
-			public string VideoPath { get; } = videoPath;
-
-			public List<DanmakuRecord> Ahead { get; } = [];
-
-			public TimeSpan? GetDuration()
-			{
-				return Run.Timeline.GetDuration(VideoPath);
-			}
-		}
-
-		public sealed class Text(string path, IDanmakuWriter writer, DanmakuProfile profile, long startTimestamp) : Sink(path, writer, profile)
-		{
-			public long StartTimestamp { get; } = startTimestamp;
-		}
-	}
-
-	private sealed class VideoRun(IRecordingTimeline timeline, DanmakuRun run, DanmakuRunSettings settings)
-	{
-		public IRecordingTimeline Timeline { get; } = timeline;
-
-		public DanmakuRun Run { get; } = run;
-
-		public DanmakuRunSettings Settings { get; set; } = settings;
-
-		// 超出上一段末尾的记录，已经换算成下一段的时间
-		public List<DanmakuRecord> Spill { get; } = [];
-
-		public long LateCount { get; set; }
-
-		public long NoNextFileCount { get; set; }
-	}
-
-	private sealed class TextRun(DanmakuRun run)
-	{
-		public DanmakuRun Run { get; } = run;
-
-		public Sink.Text? File { get; set; }
 	}
 
 	[LoggerMessage(Level = LogLevel.Information, Message = "Recording danmaku to {Path}")]
@@ -1105,9 +918,6 @@ internal sealed partial class DanmakuRecorder(long roomId, IDanmakuFileStore fil
 
 	[LoggerMessage(Level = LogLevel.Warning, Message = "Failed to write {Path}, danmaku are no longer recorded to it")]
 	private static partial void LogWriteFailed(ILogger logger, Exception exception, string path);
-
-	[LoggerMessage(Level = LogLevel.Warning, Message = "Failed to write raw danmaku, they are no longer saved until the next file")]
-	private static partial void LogRawWriteFailed(ILogger logger, Exception exception);
 
 	[LoggerMessage(Level = LogLevel.Information, Message = "{Count} danmaku arrived after their file was closed and were left out")]
 	private static partial void LogLateDanmaku(ILogger logger, long count);

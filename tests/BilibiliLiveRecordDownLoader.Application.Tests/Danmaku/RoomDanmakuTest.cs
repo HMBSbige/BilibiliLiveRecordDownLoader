@@ -366,7 +366,7 @@ public sealed class RoomDanmakuTest : IDisposable
 
 		await _time.TimerCreated.Task.WaitAsync(cancellationToken);
 		reader.Add(new DanmakuWork.Received(LoginNotice()));
-		_time.Advance(DanmakuRecorder.LoginNoticeWait * 2);
+		_time.Advance(DanmakuFileConnection.LoginNoticeWait * 2);
 		reader.Add(new DanmakuWork.TextOnlyStopped());
 		reader.Complete();
 		await running.WaitAsync(cancellationToken);
@@ -433,7 +433,7 @@ public sealed class RoomDanmakuTest : IDisposable
 
 		await _time.TimerCreated.Task.WaitAsync(cancellationToken);
 		timeline.Next().SetException(new InvalidOperationException());
-		_time.Advance(DanmakuRecorder.LoginNoticeWait);
+		_time.Advance(DanmakuFileConnection.LoginNoticeWait);
 		await timeline.Placing.Task.WaitAsync(cancellationToken);
 		DanmakuSegment? segment = await danmaku.CompleteSegment(video).WaitAsync(cancellationToken);
 
