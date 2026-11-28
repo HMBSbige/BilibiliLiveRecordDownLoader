@@ -2,10 +2,10 @@ namespace BilibiliLiveRecordDownLoader.Application.Recording;
 
 internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILiveStreamOpener opener, IRecordingFileSystem fileSystem, IAppConfigManager configManager, TimeProvider timeProvider, ILogger<LiveRecorder> logger)
 {
-	public async Task<RecordingAttempt> RecordAsync(long roomId, RecordingProfile profile, LiveRecordingSession liveSession, IRecordingObserver observer, SplitControl split, Func<string?> getFileTitle, CancellationToken cancellationToken)
+	public async Task<RecordingAttempt> RecordAsync(long roomId, RecordingProfile profile, RecordingSession session, IRecordingObserver observer, SplitControl split, Func<string?> getFileTitle, CancellationToken cancellationToken)
 	{
 		AppConfig config = await configManager.GetAsync(cancellationToken);
-		(ILiveStreamConnection connection, StreamCandidate candidate, CandidateBatch batch) = await OpenAsync(roomId, profile, config.Cookie is not null, liveSession.CandidatePool, cancellationToken);
+		(ILiveStreamConnection connection, StreamCandidate candidate, CandidateBatch batch) = await OpenAsync(roomId, profile, config.Cookie is not null, session.Pool, cancellationToken);
 		Uri endpoint = connection.Source;
 
 		try
@@ -18,7 +18,7 @@ internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILi
 			// 查询参数里有用户的 uid 和签名，只记路径
 			LogStreamSelected(logger, stream.Format, stream.Codec, stream.Quality.Qn, candidate.Provider, endpoint.Host, endpoint.AbsolutePath, path, isSource);
 
-			if (liveSession.TryUpdateRestriction(stream.Restriction) && stream.Restriction is { } restriction)
+			if (session.TryUpdateRestriction(stream.Restriction) && stream.Restriction is { } restriction)
 			{
 				LogQualityRestricted(logger, stream.Quality.Qn, restriction.Highest.Qn, Explain(restriction));
 			}
@@ -35,7 +35,7 @@ internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILi
 		string Reserve(DateTimeOffset startTime)
 		{
 			DateTimeOffset localTime = TimeZoneInfo.ConvertTime(startTime, timeProvider.LocalTimeZone);
-			string stem = RecordingFileLayout.ReserveStem(profile.RecordDirectory, roomId, localTime, getFileTitle(), next => !(RecordingFileLayout.IsStemAvailable(next, fileSystem.FileExists) && liveSession.TryReserveStem(next)));
+			string stem = RecordingFileLayout.ReserveStem(profile.RecordDirectory, roomId, localTime, getFileTitle(), next => !(RecordingFileLayout.IsStemAvailable(next, fileSystem.FileExists) && session.TryReserveStem(next)));
 			return RecordingFileLayout.GetRecordingPath(stem, candidate.Format);
 		}
 	}
@@ -54,24 +54,12 @@ internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILi
 
 	private async Task<(ILiveStreamConnection Connection, StreamCandidate Candidate, CandidateBatch Batch)> OpenAsync(long roomId, RecordingProfile profile, bool hasCookie, CandidatePool pool, CancellationToken cancellationToken)
 	{
-		// FastestResponse 同时打开各个主机，失败回调可能并发
-		Lock failureLock = new();
-		(StreamCandidate Candidate, Uri Uri, Exception Exception)? lastFailure = null;
-
-		// 主播没在推流时 CDN 返回 404
-		bool isEveryFailureNotFound = true;
-		CandidateBatch? lastBatch = null;
+		CandidateOpenFailures failures = new();
 		CandidateRequest request = CandidateRequest.Create(profile, hasCookie);
 
 		await foreach ((CandidateBatch batch, StreamCandidate candidate) in pool.GetCandidatesAsync(request, ct => RequestCandidatesAsync(roomId, profile, request, ct), cancellationToken))
 		{
-			// 换了一批说明旧签名地址全部打不开，结果只看新的一批：旧地址 403、新地址 404 是主播没在推流
-			if (!ReferenceEquals(batch, lastBatch))
-			{
-				lastBatch = batch;
-				lastFailure = null;
-				isEveryFailureNotFound = true;
-			}
+			failures.OnTrying(batch);
 
 			if (await opener.OpenAsync(candidate, profile.HostSelection, profile.StreamConnectTimeout, (uri, failure) => OnHostFailed(candidate, uri, failure), cancellationToken) is { } connection)
 			{
@@ -79,30 +67,25 @@ internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILi
 			}
 		}
 
-		if (lastFailure is not ({ } failed, { } host, { } error))
+		if (failures.Last is not ({ } failed, { } host, { } error))
 		{
 			throw new StreamUnavailableException("No live stream endpoint is left to try.", AppLanguage.Current.RecordingNoStreamLeft, isStreamerSilent: false);
 		}
 
 		string endpointFailed = AppLanguage.Current.RecordingEndpointFailed.ToString(failed.DisplayName, host.Host, RecordingEnd.GetDisplayText(error));
-		throw new StreamUnavailableException($"None of the live stream endpoints could be opened, the last one failed with {failed.Name} {host.Host}: {error.Message}", AppLanguage.Current.RecordingStreamsUnavailable.ToString(endpointFailed), isEveryFailureNotFound);
+		throw new StreamUnavailableException($"None of the live stream endpoints could be opened, the last one failed with {failed.Name} {host.Host}: {error.Message}", AppLanguage.Current.RecordingStreamsUnavailable.ToString(endpointFailed), failures.IsStreamerSilent);
 
 		void OnHostFailed(StreamCandidate candidate, Uri uri, StreamHostFailure failure)
 		{
 			pool.MarkFailed(candidate, uri, failure.Kind is StreamHostFailureKind.Rejected);
 
-			if (candidate is StreamCandidate.Variant)
+			if (candidate is not StreamCandidate.Listed listed)
 			{
 				LogVariantUnavailable(logger, candidate.Name, uri.Host, failure.Exception.Message);
 				return;
 			}
 
-			lock (failureLock)
-			{
-				lastFailure = (candidate, uri, failure.Exception);
-				isEveryFailureNotFound &= failure.Kind is StreamHostFailureKind.NotFound;
-			}
-
+			failures.OnHostFailed(listed, uri, failure);
 			LogEndpointFailed(logger, failure.Exception, candidate.Name, uri.Host);
 		}
 	}
@@ -110,38 +93,17 @@ internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILi
 	private async Task<CandidateBatch> RequestCandidatesAsync(long roomId, RecordingProfile profile, CandidateRequest request, CancellationToken cancellationToken)
 	{
 		StreamListing listing = await candidateApi.GetStreamCandidatesAsync(roomId, profile.Quality.Qn, cancellationToken);
-		IReadOnlyList<StreamCandidate.Listed> listed = CandidateOrder.Sort(listing.Candidates, profile);
 
-		if (listed is [])
+		if (listing.Candidates is [])
 		{
 			throw new StreamUnavailableException($"Room {roomId} has no usable stream.", AppLanguage.Current.RecordingNoStreamOffered, isStreamerSilent: true);
 		}
 
-		// 接口有低于所选画质的流就去主播放列表找：accept_qn 不一定列出高于原画的档位，不能凭它判断是否受限
-		// 匿名时所选画质可能只有一种编码，它打不开时还能试其他编码的同一档；配了 Cookie 也可能已经失效，所以不看是否登录
-		IReadOnlyList<StreamCandidate.Variant> variants = profile.Quality != StreamQuality.Default && listed.Any(candidate => candidate.Qn < profile.Quality.Qn)
-			? await GetVariantsAsync(roomId, profile, listed, cancellationToken)
+		IReadOnlyList<StreamCandidate.Variant> variants = MasterPlaylistCandidates.ShouldFetch(profile, listing.Candidates)
+			? await GetVariantsAsync(roomId, profile, listing.Candidates, cancellationToken)
 			: [];
 
-		if (variants is [])
-		{
-			return new CandidateBatch(listed, listing.QualityNames, request);
-		}
-
-		Dictionary<long, string> qualityNames = new(listing.QualityNames);
-
-		foreach (StreamCandidate.Variant variant in variants)
-		{
-			if (variant.QualityName is { } name)
-			{
-				qualityNames.TryAdd(variant.Qn, name);
-			}
-		}
-
-		// 直播间列表按合并后的名称显示画质，变体的错误提示也用它，两边叫法才一致
-		// 选出的变体可能比接口给的流高、低或同一画质，要合起来一起排
-		StreamCandidate[] candidates = [.. listed, .. variants.Select(variant => variant with { QualityName = qualityNames.GetValueOrDefault(variant.Qn) })];
-		return new CandidateBatch(CandidateOrder.Sort(candidates, profile), qualityNames, request);
+		return CandidateBatch.Create(listing, variants, profile, request);
 	}
 
 	private async Task<IReadOnlyList<StreamCandidate.Variant>> GetVariantsAsync(long roomId, RecordingProfile profile, IReadOnlyList<StreamCandidate.Listed> listed, CancellationToken cancellationToken)

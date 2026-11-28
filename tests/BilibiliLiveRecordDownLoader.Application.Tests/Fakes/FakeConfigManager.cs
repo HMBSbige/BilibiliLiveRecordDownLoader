@@ -7,6 +7,7 @@ internal sealed class FakeConfigManager(AppConfig? config = null) : IAppConfigMa
 	private volatile AppConfig _config = config ?? AppConfig.CreateDefault();
 	private int _updateCount;
 	private int _saveCount;
+	private Func<ValueTask>? _beforeNextUpdate;
 
 	public int UpdateCount => Volatile.Read(ref _updateCount);
 
@@ -23,16 +24,26 @@ internal sealed class FakeConfigManager(AppConfig? config = null) : IAppConfigMa
 		return ValueTask.FromResult(LoadedConfig);
 	}
 
-	// 逐个执行：设置服务整体读出再写回，同时执行会丢掉别处的修改
-	public ValueTask UpdateAsync(Func<AppConfig, AppConfig> update, CancellationToken cancellationToken = default)
+	// 下一次更新先等 wait 完成，测试借此让别的操作插到这次更新前面
+	public void HoldNextUpdate(Func<ValueTask> wait)
 	{
+		Volatile.Write(ref _beforeNextUpdate, wait);
+	}
+
+	// 逐个执行：设置服务整体读出再写回，同时执行会丢掉别处的修改
+	public async ValueTask UpdateAsync(Func<AppConfig, AppConfig> update, CancellationToken cancellationToken = default)
+	{
+		if (Interlocked.Exchange(ref _beforeNextUpdate, null) is { } wait)
+		{
+			await wait();
+		}
+
 		lock (_lock)
 		{
 			_config = update(_config).Normalize();
 		}
 
 		Interlocked.Increment(ref _updateCount);
-		return ValueTask.CompletedTask;
 	}
 
 	public async ValueTask UpdateAndSaveAsync(Func<AppConfig, AppConfig> update, CancellationToken cancellationToken = default)

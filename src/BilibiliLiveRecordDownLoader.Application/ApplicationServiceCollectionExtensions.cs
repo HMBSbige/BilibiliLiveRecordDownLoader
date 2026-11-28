@@ -20,9 +20,11 @@ public static class ApplicationServiceCollectionExtensions
 
 		services.TryAddSingleton<LiveRecorder>();
 		services.TryAddSingleton<RecordingPostProcessor>();
+		services.TryAddSingleton<RoomDanmakuFactory>();
 		services.TryAddSingleton<RoomSessionFactory>();
 		services.TryAddSingleton<RoomAppService>();
 		services.TryAddSingleton<IRoomAppService>(static provider => provider.GetRequiredService<RoomAppService>());
+		services.TryAddSingleton<IRoomDanmakuRegistry>(static provider => provider.GetRequiredService<RoomAppService>());
 		services.TryAddSingleton<IDanmakuAppService, DanmakuAppService>();
 
 		services.TryAddSingleton<IAppLifecycleService, AppLifecycleService>();

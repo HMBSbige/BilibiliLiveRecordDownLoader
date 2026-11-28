@@ -89,10 +89,7 @@ internal sealed class MediaToolAppService(IMediaProcessor mediaProcessor, IRecor
 
 	private string FirstAvailable(IEnumerable<string> candidates)
 	{
-		IEnumerable<string> pending = backgroundTasks.GetTasks().Where(static task => task.IsActive).Select(static task => task.TargetPath).OfType<string>();
-		HashSet<string> reserved = [with(StringComparer.FromComparison(FileOperations.PathComparison)), .. pending.Select(Path.GetFullPath)];
-
-		return candidates.First(candidate => !fileSystem.FileExists(candidate) && !reserved.Contains(Path.GetFullPath(candidate)));
+		return candidates.First(candidate => !fileSystem.FileExists(candidate) && !backgroundTasks.IsTargetReserved(Path.GetFullPath(candidate)));
 	}
 
 	private static IEnumerable<string> Numbered(string path)

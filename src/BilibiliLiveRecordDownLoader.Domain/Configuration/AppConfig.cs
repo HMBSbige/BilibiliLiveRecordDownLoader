@@ -1,3 +1,5 @@
+using BilibiliLiveRecordDownLoader.Domain.Accounts;
+
 namespace BilibiliLiveRecordDownLoader.Domain.Configuration;
 
 // 配置管理器发布的快照由读取方不加锁地共用，所以不可变，规范化也返回新实例
@@ -110,6 +112,17 @@ public sealed record AppConfig
 			// ReSharper disable once NullCoalescingConditionIsAlwaysNotNullAccordingToAPIContract
 			Rooms = [.. (Rooms ?? []).Where(static room => room is { RoomId: > 0 }).DistinctBy(static room => room.RoomId).Select(static room => room.Normalize())]
 		};
+	}
+
+	// 方法而不是属性：不进 JSON，配置文件里仍是三个独立的键
+	public LoginSession GetLoginSession()
+	{
+		return new LoginSession(Cookie, RefreshToken, CookieExpiresAt);
+	}
+
+	public AppConfig WithLoginSession(LoginSession session)
+	{
+		return this with { Cookie = session.Cookie, RefreshToken = session.RefreshToken, CookieExpiresAt = session.ExpiresAt };
 	}
 
 	private static T DefinedOrDefault<T>(T value) where T : struct, Enum

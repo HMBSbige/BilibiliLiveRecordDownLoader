@@ -348,6 +348,51 @@ public sealed class RoomAppServiceTest
 		yield return static () => ([FirstRoomId], 404404);
 	}
 
+	// 两个操作写配置的先后可以和改房间列表的先后相反
+	[Test]
+	public async Task ConfigFollowsTheRoomOrderWhenAnAddAndAMoveRaceAsync(CancellationToken cancellationToken)
+	{
+		await using Harness harness = await Harness.CreateWithRoomsAsync(cancellationToken);
+		TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		harness.Config.HoldNextUpdate(async () =>
+		{
+			held.SetResult();
+			await released.Task;
+		});
+
+		Task adding = Task.Run(() => harness.Rooms.AddAsync(Room(FifthRoomId), cancellationToken), cancellationToken);
+		// 新房间已经在列表里，它的配置还没写，移动先写完
+		await held.Task.WaitAsync(cancellationToken);
+		await Task.Run(() => harness.Rooms.MoveAsync([ExistingRoomId], null, cancellationToken), cancellationToken);
+		released.SetResult();
+		await adding;
+
+		long[] expected = [FirstRoomId, SecondRoomId, ThirdRoomId, FourthRoomId, FifthRoomId, ExistingRoomId];
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(harness.Rooms.GetRooms().Select(static room => room.RoomId)).IsEquivalentTo(expected, CollectionOrdering.Matching);
+			await Assert.That(harness.ConfiguredRoomIds).IsEquivalentTo(expected, CollectionOrdering.Matching);
+		}
+	}
+
+	[Test]
+	public async Task RoomAddedBeforeStartKeepsTheConfiguredRoomsAsync(CancellationToken cancellationToken)
+	{
+		await using Harness harness = await Harness.CreateAsync(isStarted: false);
+
+		await harness.Rooms.AddAsync(Room(FirstRoomId), cancellationToken);
+		long[] configured = harness.ConfiguredRoomIds;
+		await harness.Rooms.StartAsync(cancellationToken);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(configured).IsEquivalentTo([ExistingRoomId, FirstRoomId], CollectionOrdering.Matching);
+			await Assert.That(harness.Rooms.GetRooms().Select(static room => room.RoomId)).IsEquivalentTo([ExistingRoomId, FirstRoomId], CollectionOrdering.Matching);
+		}
+	}
+
 	[Test]
 	public async Task RoomDirectoryIsWhereItsRecordingsAreWrittenAsync(CancellationToken cancellationToken)
 	{
@@ -395,7 +440,7 @@ public sealed class RoomAppServiceTest
 			return harness;
 		}
 
-		public static async Task<Harness> CreateAsync(bool rejectBatch = false)
+		public static async Task<Harness> CreateAsync(bool rejectBatch = false, bool isStarted = true)
 		{
 			AppConfig config = AppConfig.CreateDefault() with { Rooms = [new RoomConfig { RoomId = ExistingRoomId }] };
 			FakeConfigManager configManager = new(config);
@@ -414,8 +459,13 @@ public sealed class RoomAppServiceTest
 				.BuildServiceProvider();
 
 			Harness harness = new(services, configManager, handler);
-			await harness.Rooms.StartAsync();
-			await harness.WaitForStartupRefreshAsync();
+
+			if (isStarted)
+			{
+				await harness.Rooms.StartAsync();
+				await harness.WaitForStartupRefreshAsync();
+			}
+
 			return harness;
 		}
 

@@ -2,6 +2,13 @@ namespace BilibiliLiveRecordDownLoader.Domain.Recording;
 
 public static class MasterPlaylistCandidates
 {
+	// 接口有低于所选画质的流就去主播放列表找：accept_qn 不一定列出高于原画的档位，不能凭它判断是否受限
+	// 匿名时所选画质可能只有一种编码，它打不开时还能试其他编码的同一档；配了 Cookie 也可能已经失效，所以不看是否登录
+	public static bool ShouldFetch(RecordingProfile profile, IReadOnlyList<StreamCandidate.Listed> listed)
+	{
+		return profile.Quality != StreamQuality.Default && listed.Any(candidate => candidate.Qn < profile.Quality.Qn);
+	}
+
 	// 原画及以下的档位不论请求哪个 qn 都会列出，匿名时也一样；高于原画的档位要用对应的 qn 请求才会列出（原画真彩实测如此，用杜比的 qn 请求时也不列它；4K、杜比按同样规律处理）
 	// 所选画质高于原画真彩、又没列出从原画真彩到所选画质的档位时，改用原画真彩的 qn 再请求一次
 	// fetch 请求失败时返回空列表：第一次就失败时换个 qn 多半也一样，不再请求；第二次失败时沿用第一次列出的原画及以下档位

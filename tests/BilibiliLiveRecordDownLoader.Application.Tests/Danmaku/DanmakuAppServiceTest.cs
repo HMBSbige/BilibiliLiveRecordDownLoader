@@ -12,16 +12,9 @@ public sealed class DanmakuAppServiceTest
 {
 	private static readonly DanmakuHighlightDto Highlight = new(TimeSpan.FromSeconds(3725), TimeSpan.FromSeconds(3730), TimeSpan.FromSeconds(3740), "好耶");
 
-	private static ServiceProvider CreateServices(CutRecorder? cuts = null, AppConfig? config = null, IBackgroundTaskAppService? tasks = null)
+	private static ServiceProvider CreateServices(CutRecorder? cuts = null, AppConfig? config = null)
 	{
-		ServiceCollection services = new();
-
-		if (tasks is not null)
-		{
-			services.AddSingleton(tasks);
-		}
-
-		return services
+		return new ServiceCollection()
 			.AddLogging()
 			.AddSingleton<TimeProvider>(new FakeTimeProvider())
 			.AddSingleton<IAppConfigManager>(new FakeConfigManager(config))
@@ -289,15 +282,23 @@ public sealed class DanmakuAppServiceTest
 	public async Task HighlightAvoidsTheOutputOfQueuedCutsAsync(CancellationToken cancellationToken)
 	{
 		using TestDirectory directory = new();
-		string queued = directory.Combine("20260102_030405.highlight-010150.mp4");
-		FakeBackgroundTasks tasks = new([new BackgroundTaskSnapshot(Guid.NewGuid(), "cut", null, queued, BackgroundTaskStatus.Queued, null, null, null), new BackgroundTaskSnapshot(Guid.NewGuid(), "cut", null, directory.Combine("20260102_030405.highlight-010150-2.mp4"), BackgroundTaskStatus.Failed, null, null, null)]);
-		await using ServiceProvider services = CreateServices(tasks: tasks);
+		await using ServiceProvider services = CreateServices();
+		BackgroundTaskAppService tasks = services.GetRequiredService<BackgroundTaskAppService>();
+		_ = tasks.Enqueue("cut", "queued", static (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token), targetPath: directory.Combine("20260102_030405.highlight-010150.mp4"));
+		await tasks.Enqueue("cut", "failed", static (_, _) => Task.FromException(new InvalidOperationException()), targetPath: directory.Combine("20260102_030405.highlight-010150-2.mp4"));
 		string path = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10)], cancellationToken);
 		await File.WriteAllBytesAsync(directory.Combine("20260102_030405.mp4"), [1], cancellationToken);
 
-		string destination = await services.GetRequiredService<IDanmakuAppService>().QueueHighlightExportAsync(path, Highlight, cancellationToken);
+		try
+		{
+			string destination = await services.GetRequiredService<IDanmakuAppService>().QueueHighlightExportAsync(path, Highlight, cancellationToken);
 
-		await Assert.That(destination).IsEqualTo(directory.Combine("20260102_030405.highlight-010150-2.mp4"));
+			await Assert.That(destination).IsEqualTo(directory.Combine("20260102_030405.highlight-010150-2.mp4"));
+		}
+		finally
+		{
+			await tasks.StopAsync();
+		}
 	}
 
 	[Test]
@@ -370,33 +371,6 @@ public sealed class DanmakuAppServiceTest
 
 			Cuts.Enqueue(input);
 			return Task.CompletedTask;
-		}
-	}
-
-	private sealed class FakeBackgroundTasks(IReadOnlyList<BackgroundTaskSnapshot> tasks) : IBackgroundTaskAppService
-	{
-		public long Version => 0;
-
-		public bool HasActiveTasks => tasks.Count > 0;
-
-		public IReadOnlyList<BackgroundTaskSnapshot> GetTasks()
-		{
-			return tasks;
-		}
-
-		public void Cancel(Guid id)
-		{
-			throw new NotSupportedException();
-		}
-
-		public void CancelAll()
-		{
-			throw new NotSupportedException();
-		}
-
-		public void RemoveFinished()
-		{
-			throw new NotSupportedException();
 		}
 	}
 }

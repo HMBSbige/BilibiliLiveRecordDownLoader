@@ -2,30 +2,20 @@ using System.Diagnostics;
 
 namespace BilibiliLiveRecordDownLoader.Application.Recording;
 
-internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFiles, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMediaProcessor mediaProcessor, IRecordingRemuxQueue remuxQueue, IAppConfigManager configManager, INotificationService notifications, ILogger<RecordingPostProcessor> logger)
+internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFiles, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMediaProcessor mediaProcessor, IRecordingRemuxQueue remuxQueue, IAppConfigManager configManager, INotificationService notifications, TimeProvider timeProvider, ILogger<RecordingPostProcessor> logger)
 {
+	private static readonly TimeSpan DanmakuCloseTimeout = TimeSpan.FromMinutes(2);
+
+	// 网络盘断开时卡住的写入常常等到会话超时才以 IO 错误结束；退出时也在等后处理，不能一直等下去
+	private static readonly TimeSpan RecordingCloseTimeout = TimeSpan.FromMinutes(2);
+
 	private readonly Lock _lock = new();
 	private readonly HashSet<Task> _pending = [];
 
-	internal void Track(Task task)
+	// 先取 getContext 再等写盘端关闭和弹幕收尾：按这一段结束时的设置处理
+	internal void TrackSegment(string path, Task closed, Task<DanmakuSegment?> danmaku, Func<ValueTask<SegmentContext>> getContext, ILogger roomLogger)
 	{
-		if (task.IsCompleted)
-		{
-			return;
-		}
-
-		lock (_lock)
-		{
-			_pending.Add(task);
-		}
-
-		_ = task.ContinueWith(completed =>
-		{
-			lock (_lock)
-			{
-				_pending.Remove(completed);
-			}
-		}, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+		Track(ProcessSegmentAsync(path, closed, danmaku, getContext, roomLogger));
 	}
 
 	internal async Task WhenIdleAsync()
@@ -50,6 +40,64 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 		if ((await configManager.GetAsync()).NotifyOnRecordingError)
 		{
 			notifications.Show(AppLanguage.Current.PostProcessFailed.ToString(streamer), AppLanguage.Current.PostProcessFailedMessage.ToString(Path.GetFileName(path), failure), AppNotificationType.Error);
+		}
+	}
+
+	private void Track(Task task)
+	{
+		if (task.IsCompleted)
+		{
+			return;
+		}
+
+		lock (_lock)
+		{
+			_pending.Add(task);
+		}
+
+		_ = task.ContinueWith(completed =>
+		{
+			lock (_lock)
+			{
+				_pending.Remove(completed);
+			}
+		}, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+	}
+
+	private async Task ProcessSegmentAsync(string path, Task closed, Task<DanmakuSegment?> danmaku, Func<ValueTask<SegmentContext>> getContext, ILogger roomLogger)
+	{
+		try
+		{
+			SegmentContext context = await getContext();
+			DanmakuSegment? segment;
+
+			// 写盘端还开着它时，转封装读不到还没写出的末尾，按大小判断要不要删也不准
+			try
+			{
+				await closed.WaitAsync(RecordingCloseTimeout, timeProvider);
+			}
+			catch (TimeoutException)
+			{
+				RoomLog.LogRecordingCloseTimedOut(roomLogger, path);
+				return;
+			}
+
+			try
+			{
+				segment = await danmaku.WaitAsync(DanmakuCloseTimeout, timeProvider);
+			}
+			catch (TimeoutException)
+			{
+				RoomLog.LogDanmakuCloseTimedOut(roomLogger, path);
+				segment = null;
+			}
+
+			await ProcessAsync(path, context.Recording, context.GetStreamer(), segment, context.Danmaku);
+		}
+		catch (Exception exception)
+		{
+			// 这个任务只被登记等待，没有人读它的结果
+			RoomLog.LogSegmentPostProcessFailed(roomLogger, exception, path);
 		}
 	}
 
@@ -196,4 +244,17 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 
 	[LoggerMessage(Level = LogLevel.Warning, Message = "Failed to rename {Path} to {Destination}, keeping the recorded name")]
 	private static partial void LogRenameFailed(ILogger logger, Exception exception, string path, string destination);
+
+	// 写到传进来的房间 logger：日志归在房间名下并带着房间号
+	private static partial class RoomLog
+	{
+		[LoggerMessage(Level = LogLevel.Error, Message = "Failed to post-process {Path}")]
+		public static partial void LogSegmentPostProcessFailed(ILogger logger, Exception exception, string path);
+
+		[LoggerMessage(Level = LogLevel.Warning, Message = "{Path} is still being written, leaving it without post-processing")]
+		public static partial void LogRecordingCloseTimedOut(ILogger logger, string path);
+
+		[LoggerMessage(Level = LogLevel.Warning, Message = "The danmaku file of {Path} is still being written, post-processing it without danmaku")]
+		public static partial void LogDanmakuCloseTimedOut(ILogger logger, string path);
+	}
 }

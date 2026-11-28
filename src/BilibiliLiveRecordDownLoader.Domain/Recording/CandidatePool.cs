@@ -1,10 +1,11 @@
 using System.Runtime.CompilerServices;
 
-namespace BilibiliLiveRecordDownLoader.Application.Recording;
+namespace BilibiliLiveRecordDownLoader.Domain.Recording;
 
 // 断流重连时继续用已经拿到的签名地址：重新请求可能分到另一路流，比如二压转码流
 // 不按地址里的有效期提前作废：各节点的有效期参数不同，有的不校验；签名作废后 CDN 很快返回 403（HLS 打开时就取第一个分片），等它失败再重新请求只多一轮打开失败
-internal sealed partial class CandidatePool(ILogger logger)
+// 录满过的一批作废时同步调用 onVerifiedBatchRetired：Domain 不引用日志库，日志由调用方记，这样仍在调用方的日志作用域里
+public sealed class CandidatePool(Action onVerifiedBatchRetired)
 {
 	// FastestResponse 下各主机的打开失败回调会并发；其余调用都在一路打开结束之后
 	private readonly Lock _lock = new();
@@ -132,7 +133,7 @@ internal sealed partial class CandidatePool(ILogger logger)
 
 		if (isVerified)
 		{
-			LogVerifiedBatchFailed(logger);
+			onVerifiedBatchRetired();
 		}
 
 		return isVerified;
@@ -167,9 +168,6 @@ internal sealed partial class CandidatePool(ILogger logger)
 		return !_failedEndpoints.Contains(StreamEndpoint.From(candidate, uri));
 	}
 
-	[LoggerMessage(Level = LogLevel.Information, Message = "The stream URLs that recorded before stopped working, requesting new ones")]
-	private static partial void LogVerifiedBatchFailed(ILogger logger);
-
 	// 重新请求后签名会变，只用主机和端口区分线路；变体和接口给的流、不同档位的变体都在同一主机上，要分开记
 	// Uri 缓存了 Host 和 Port，Authority 每次都要拼新字符串
 	private readonly record struct StreamEndpoint(StreamProtocol Protocol, StreamFormat Format, StreamCodec Codec, long? VariantQn, string Host, int Port)
@@ -181,7 +179,7 @@ internal sealed partial class CandidatePool(ILogger logger)
 	}
 }
 
-internal enum AttemptVerdict
+public enum AttemptVerdict
 {
 	Reconnect,
 	WaitBeforeReconnect

@@ -1,4 +1,5 @@
 using BilibiliLive;
+using BilibiliLiveRecordDownLoader.Application.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Media;
 using BilibiliLiveRecordDownLoader.Application.Recording;
 using BilibiliLiveRecordDownLoader.Application.Storage;
@@ -68,15 +69,14 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 
 		Danmu = new FakeDanmuSource(Time);
 		DanmakuFileStore danmakuFiles = new(Time);
-		_postProcessor = new RecordingPostProcessor(danmakuFiles, new AssSubtitleWriter(), fileSystem, new FFmpegMediaProcessor(_configManager, new CapturingLogger<FFmpegMediaProcessor>(Logs)), remuxes ?? new UnusedRemuxQueue(), _configManager, Notifications, new CapturingLogger<RecordingPostProcessor>(Logs));
+		_postProcessor = new RecordingPostProcessor(danmakuFiles, new AssSubtitleWriter(), fileSystem, new FFmpegMediaProcessor(_configManager, new CapturingLogger<FFmpegMediaProcessor>(Logs)), remuxes ?? new UnusedRemuxQueue(), _configManager, Notifications, Time, new CapturingLogger<RecordingPostProcessor>(Logs));
 		RoomSessionServices services = new
 		(
 			platform,
 			Danmu,
 			recorder,
 			_postProcessor,
-			danmakuFiles,
-			fileSystem,
+			new RoomDanmakuFactory(danmakuFiles, fileSystem, Time),
 			new LowDiskSpaceMonitor(new UnknownDiskSpace(), _configManager, Notifications, Time, new CapturingLogger<LowDiskSpaceMonitor>(Logs)),
 			Notifications,
 			_configManager,

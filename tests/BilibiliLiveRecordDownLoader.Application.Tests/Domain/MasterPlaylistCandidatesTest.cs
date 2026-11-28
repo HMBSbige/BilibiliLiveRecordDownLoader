@@ -23,6 +23,16 @@ public sealed class MasterPlaylistCandidatesTest
 		return string.Join(' ', batch.Select(static candidate => $"{(candidate is StreamCandidate.Listed ? "api:" : "")}{candidate.Codec}@{candidate.Qn}"));
 	}
 
+	[Test]
+	[Arguments(10000L, new[] { 10000L, 250L }, true, DisplayName = "接口有低于所选画质的流")]
+	[Arguments(10000L, new[] { 10000L, 15000L }, false, DisplayName = "接口的流都不低于所选画质")]
+	public async Task MasterPlaylistIsFetchedOnlyWhenTheListedStreamsFallBelowTheSelectionAsync(long quality, long[] listed, bool expected)
+	{
+		bool shouldFetch = MasterPlaylistCandidates.ShouldFetch(Profile(quality), [.. listed.Select(static qn => Listed(StreamCodec.Avc, qn))]);
+
+		await Assert.That(shouldFetch).IsEqualTo(expected);
+	}
+
 	// 高于原画的档位只在用对应的 qn 请求时才列出
 	[Test]
 	[Arguments(20000L, 25000L, "20000", 10000L)]

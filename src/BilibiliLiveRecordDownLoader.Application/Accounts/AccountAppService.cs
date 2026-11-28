@@ -19,7 +19,7 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 
 	public async Task SetCookieAsync(string? cookie, CancellationToken cancellationToken = default)
 	{
-		await configManager.UpdateAsync(config => accountApi.IsSameSession(config.Cookie, cookie) ? config with { Cookie = cookie } : config with { Cookie = cookie, RefreshToken = null, CookieExpiresAt = null }, cancellationToken);
+		await configManager.UpdateAsync(config => config.WithLoginSession(config.GetLoginSession().WithManualCookie(cookie, accountApi.IsSameSession)), cancellationToken);
 	}
 
 	public async Task<AccountStatus?> GetStatusAsync(CancellationToken cancellationToken = default)
@@ -29,8 +29,8 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 			return null;
 		}
 
-		AppConfig config = await configManager.GetAsync(cancellationToken);
-		return new AccountStatus(new CurrentUserDto(user.UserId, user.UserName), GetExpiry(config), config.RefreshToken is not null);
+		LoginSession session = (await configManager.GetAsync(cancellationToken)).GetLoginSession();
+		return new AccountStatus(new CurrentUserDto(user.UserId, user.UserName), session.GetExpiry(accountApi.GetSessionExpiry), session.IsRenewable);
 	}
 
 	public async Task<CookieRenewal> RenewCookieAsync(CancellationToken cancellationToken = default)
@@ -88,7 +88,7 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 
 		if (result is QrCodeLoginResult.Succeeded { Credentials: var credentials })
 		{
-			await configManager.UpdateAsync(config => config with { Cookie = credentials.Cookie, RefreshToken = credentials.RefreshToken, CookieExpiresAt = credentials.ExpiresAt }, cancellationToken);
+			await configManager.UpdateAsync(config => config.WithLoginSession(LoginSession.From(credentials)), cancellationToken);
 		}
 
 		return result switch
@@ -107,9 +107,9 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 
 		try
 		{
-			AppConfig config = await configManager.GetAsync(cancellationToken);
+			LoginSession session = (await configManager.GetAsync(cancellationToken)).GetLoginSession();
 
-			if (config is { Cookie: { } cookie, RefreshToken: not null })
+			if (session is { Cookie: { } cookie, RefreshToken: not null })
 			{
 				try
 				{
@@ -122,7 +122,7 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 				}
 			}
 
-			await configManager.UpdateAsync(static current => current with { Cookie = null, RefreshToken = null, CookieExpiresAt = null }, cancellationToken);
+			await configManager.UpdateAsync(static current => current.WithLoginSession(LoginSession.Empty), cancellationToken);
 		}
 		finally
 		{
@@ -133,13 +133,14 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 	private async Task<CookieRenewal> RenewCoreAsync(CancellationToken cancellationToken)
 	{
 		AppConfig config = await configManager.GetAsync(cancellationToken);
+		LoginSession session = config.GetLoginSession();
 
-		if (!config.AutoRenewCookie || config is not { Cookie: { } cookie, RefreshToken: { } refreshToken })
+		if (!config.AutoRenewCookie || session is not { Cookie: { } cookie, RefreshToken: { } refreshToken })
 		{
 			return CookieRenewal.Skipped;
 		}
 
-		DateTimeOffset? expiresAt = GetExpiry(config);
+		DateTimeOffset? expiresAt = session.GetExpiry(accountApi.GetSessionExpiry);
 		LoginCredentials renewed;
 
 		try
@@ -161,11 +162,10 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 			bool isDiscarded = false;
 			await configManager.UpdateAsync(current =>
 			{
-				// 期间重新登录得到的新 refresh_token 不能清，失效的也不是当前会话
-				if (current.RefreshToken == refreshToken)
+				if (current.GetLoginSession().TryDiscardRefreshToken(refreshToken, out LoginSession? discarded))
 				{
 					isDiscarded = true;
-					return current with { RefreshToken = null };
+					return current.WithLoginSession(discarded);
 				}
 
 				return current;
@@ -192,11 +192,10 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 		{
 			await configManager.UpdateAndSaveAsync(current =>
 			{
-				// 续期期间重新登录或换了 SESSDATA 时 refresh_token 已经变了，不能覆盖
-				if (current.RefreshToken == refreshToken)
+				if (current.GetLoginSession().TryApplyRenewal(refreshToken, renewed, accountApi.MergeCookie, out LoginSession? applied))
 				{
-					renewedCookie = accountApi.MergeCookie(current.Cookie, renewed.Cookie);
-					return current with { Cookie = renewedCookie, RefreshToken = renewed.RefreshToken, CookieExpiresAt = renewed.ExpiresAt };
+					renewedCookie = applied.Cookie;
+					return current.WithLoginSession(applied);
 				}
 
 				return current;
@@ -229,12 +228,6 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 		}
 
 		return CookieRenewal.Renewed;
-	}
-
-	// 手动填的 Cookie 没有记下过期时间，只能从 SESSDATA 推测
-	private DateTimeOffset? GetExpiry(AppConfig config)
-	{
-		return config.CookieExpiresAt ?? accountApi.GetSessionExpiry(config.Cookie);
 	}
 
 	[LoggerMessage(Level = LogLevel.Information, Message = "The cookie does not need renewing yet, it expires at {ExpiresAt}")]

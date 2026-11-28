@@ -307,7 +307,7 @@ public sealed class RecordingPostProcessorTest
 	private static RecordingPostProcessor Create(IRecordingRemuxQueue remuxes, RecordingNotifications? notifications = null, AppConfig? config = null)
 	{
 		FakeConfigManager configManager = new(config);
-		return new RecordingPostProcessor(new DanmakuFileStore(TimeProvider.System), new AssSubtitleWriter(), new RecordingFileSystem(), new FFmpegMediaProcessor(configManager, NullLogger<FFmpegMediaProcessor>.Instance), remuxes, configManager, notifications ?? new RecordingNotifications(), NullLogger<RecordingPostProcessor>.Instance);
+		return new RecordingPostProcessor(new DanmakuFileStore(TimeProvider.System), new AssSubtitleWriter(), new RecordingFileSystem(), new FFmpegMediaProcessor(configManager, NullLogger<FFmpegMediaProcessor>.Instance), remuxes, configManager, notifications ?? new RecordingNotifications(), TimeProvider.System, NullLogger<RecordingPostProcessor>.Instance);
 	}
 
 	private static DanmakuProfile CreateDanmakuProfile(bool generateSubtitle = true, bool writeChapters = false, bool showPaidMessages = true)

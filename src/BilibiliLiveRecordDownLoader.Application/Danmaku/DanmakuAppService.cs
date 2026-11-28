@@ -1,6 +1,6 @@
 namespace BilibiliLiveRecordDownLoader.Application.Danmaku;
 
-internal sealed partial class DanmakuAppService(RoomAppService rooms, IDanmakuFileStore files, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMediaToolAppService mediaTools, IMediaProcessor mediaProcessor, IBackgroundTaskAppService tasks, IAppConfigManager configManager, ILogger<DanmakuAppService> logger) : IDanmakuAppService
+internal sealed partial class DanmakuAppService(IRoomDanmakuRegistry rooms, IDanmakuFileStore files, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMediaToolAppService mediaTools, IMediaProcessor mediaProcessor, BackgroundTaskAppService tasks, IAppConfigManager configManager, ILogger<DanmakuAppService> logger) : IDanmakuAppService
 {
 	internal const int MaxDensityBins = 2000;
 
@@ -8,7 +8,7 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IDanmakuFi
 
 	public IDanmakuFeed? TrySubscribe(long roomId)
 	{
-		return rooms.FindSession(roomId) is { } session ? new Feed(roomId, session.Danmaku.Feed, session.Danmaku.Subscribe()) : null;
+		return rooms.TrySubscribe(roomId);
 	}
 
 	// 解析和 ASS 排版是 CPU 工作，不能让 await 回到调用方的 UI 线程上执行
@@ -33,8 +33,7 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IDanmakuFi
 		start = start > TimeSpan.Zero ? start : TimeSpan.Zero;
 		TimeSpan end = highlight.End + DanmakuConsts.HighlightExportMargin;
 		// 排着队的剪辑还没写出文件，也要避开它的输出，否则两段写进同一个文件，后写完的覆盖先写完的
-		string[] pending = [.. tasks.GetTasks().Where(static task => task.IsActive).Select(static task => task.TargetPath).OfType<string>()];
-		string destination = GetHighlightPath(RecordingFileLayout.GetStem(danmakuPath), video, start, path => fileSystem.FileExists(path) || Array.Exists(pending, target => FileOperations.IsSamePath(target, path)));
+		string destination = GetHighlightPath(RecordingFileLayout.GetStem(danmakuPath), video, start, path => fileSystem.FileExists(path) || tasks.IsTargetReserved(Path.GetFullPath(path)));
 
 		try
 		{
@@ -114,7 +113,7 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IDanmakuFi
 	private async Task<DanmakuOffsetResult> ChangeOffsetCoreAsync(string path, TimeSpan offset, CancellationToken cancellationToken)
 	{
 		// Linux 上替换正在写的文件不会失败，写入者会接着写进已经删除的旧文件
-		if (rooms.IsRecordingDanmakuFile(path))
+		if (rooms.IsWritingDanmakuFile(path))
 		{
 			throw new UserFriendlyException(AppLanguage.Current.DanmakuFileInUse.ToString(path));
 		}
@@ -211,25 +210,6 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IDanmakuFi
 		}
 
 		return null;
-	}
-
-	private sealed class Feed(long roomId, DanmakuLiveFeed feed, IDisposable subscription) : IDanmakuFeed
-	{
-		public long RoomId { get; } = roomId;
-
-		public long Version => feed.Version;
-
-		public DanmakuFeedStatus Status => feed.Status;
-
-		public IReadOnlyList<LiveDanmakuEntryDto> GetEntries(long afterSequence)
-		{
-			return feed.GetEntries(afterSequence);
-		}
-
-		public void Dispose()
-		{
-			subscription.Dispose();
-		}
 	}
 
 	[LoggerMessage(Level = LogLevel.Warning, Message = "Failed to write {Path}")]

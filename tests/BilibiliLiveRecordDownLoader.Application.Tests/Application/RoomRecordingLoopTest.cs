@@ -167,6 +167,41 @@ public sealed class RoomRecordingLoopTest
 		}
 	}
 
+	// 日志要记在房间的 logger 上，和房间的其他日志同一类别
+	[Test]
+	[Arguments(true)]
+	[Arguments(false)]
+	public async Task EveryStreamThatRecordedFailingIsLoggedOnceByTheRoomAsync(bool failsToOpen, CancellationToken cancellationToken)
+	{
+		const string message = "The stream URLs that recorded before stopped working, requesting new ones";
+		await using RecordingLoopHarness loop = new(cancellationToken);
+		loop.GoLive();
+
+		await loop.RecordForAsync(await loop.NextStreamAsync(), RecordingAttempt.QuickFailureThreshold + TimeSpan.FromSeconds(1));
+
+		for (int i = 0; i < 3; ++i)
+		{
+			StreamRequest request = await loop.NextStreamAsync();
+
+			if (failsToOpen)
+			{
+				request.Reject();
+			}
+			else
+			{
+				await EndImmediatelyAsync(request);
+			}
+		}
+
+		await loop.NextStreamAsync();
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(loop.Logs).HasSingleItem(static log => log is { Level: LogLevel.Information, Message: message, Exception: null });
+			await Assert.That(loop.RecorderLogs).DoesNotContain(message);
+		}
+	}
+
 	[Test]
 	public async Task RejectedStreamOfARecordedBatchIsSignedAgainBeforeFallingBackAsync(CancellationToken cancellationToken)
 	{

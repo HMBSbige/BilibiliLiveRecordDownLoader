@@ -2,16 +2,25 @@ using System.Runtime.CompilerServices;
 
 namespace BilibiliLiveRecordDownLoader.Application.Rooms;
 
-internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager configManager, RoomSessionFactory sessionFactory) : IRoomAppService
+internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager configManager, RoomSessionFactory sessionFactory) : IRoomAppService, IRoomDanmakuRegistry
 {
 	private const int RoomInfoBatchSize = 10;
 
 	private readonly Lock _lock = new();
-	private readonly List<RoomSession> _sessions = [];
+
+	// 键都在目录里；启动之后、停止之前目录里的每个房间都有会话
+	private readonly Dictionary<long, RoomSession> _sessions = [];
 
 	// 已经移除、还在释放的房间，弹幕写入者可能还要写一会儿；退出时也要等它们，最后一段的后处理才会在退出前登记
 	private readonly List<Removal> _closing = [];
 	private long _version;
+
+	// 房间的顺序和设置只记在这里，配置里的房间列表照它整份写回
+	private RoomCatalog? _catalog;
+	private long _catalogVersion;
+
+	// 只在写配置的回调里读写，配置管理器逐个执行这些回调
+	private long _savedVersion;
 
 	public long Version => Interlocked.Read(ref _version);
 
@@ -22,30 +31,32 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 		{
 			lock (_lock)
 			{
-				return _closing.Count > 0 || _sessions.Exists(static session => session.IsRecording);
+				return _closing.Count > 0 || _sessions.Values.Any(static session => session.IsRecording);
 			}
 		}
 	}
+
+	// 第一次用到之前还没按配置建立，这时也还没有会话
+	private RoomCatalog Catalog => _catalog ?? RoomCatalog.Empty;
 
 	public IReadOnlyList<RoomSnapshot> GetRooms()
 	{
 		lock (_lock)
 		{
-			return [.. _sessions.Select(static session => session.GetSnapshot())];
+			return [.. OrderedSessions().Select(static session => session.GetSnapshot())];
 		}
 	}
 
 	public async Task StartAsync(CancellationToken cancellationToken = default)
 	{
-		AppConfig config = await configManager.GetAsync(cancellationToken);
+		await EnsureCatalogAsync(cancellationToken);
 
 		lock (_lock)
 		{
-			// 不持配置锁也能枚举：房间列表是只读的，修改时整个换掉
-			foreach (RoomConfig room in config.Rooms.Where(room => Find(room.RoomId) is null))
+			foreach (RoomConfig room in Catalog.Rooms.Where(room => !_sessions.ContainsKey(room.RoomId)))
 			{
 				RoomSession session = sessionFactory.Create(room, Touch);
-				_sessions.Add(session);
+				_sessions.Add(room.RoomId, session);
 				session.Start();
 			}
 		}
@@ -60,7 +71,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 
 		lock (_lock)
 		{
-			sessions = [.. _sessions];
+			sessions = [.. OrderedSessions()];
 			closing = [.. _closing.Select(static removal => removal.Closed.Task)];
 			_sessions.Clear();
 		}
@@ -87,23 +98,28 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 
 		RoomConfig room = (settings with { RoomId = info.RoomId }).ToConfig();
 		RoomSession session;
+		CatalogChange change;
+
+		await EnsureCatalogAsync(CancellationToken.None);
 
 		lock (_lock)
 		{
-			if (Find(room.RoomId) is not null)
+			if (Catalog.Find(room.RoomId) is not null)
 			{
 				throw new UserFriendlyException(AppLanguage.Current.RoomAlreadyExists.ToString(room.RoomId));
 			}
 
+			RoomCatalog catalog = Catalog.Add(room);
 			session = sessionFactory.Create(room, Touch);
-			_sessions.Add(session);
+			_sessions.Add(room.RoomId, session);
+			change = Commit(catalog);
 		}
 
 		session.Apply(info);
 		session.Start();
 		Touch();
 
-		await UpdateConfiguredRoomsAsync(rooms => rooms.Append(room));
+		await SaveAsync(change);
 
 		return session.GetSnapshot();
 	}
@@ -121,7 +137,10 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 		Dictionary<long, LiveRoomInfo> resolved = await ResolveAsync(pending, errors, cancellationToken);
 
 		RoomAddResult[] results = new RoomAddResult[settings.Count];
-		List<(RoomSession Session, RoomConfig Room, LiveRoomInfo Info)> created = [];
+		List<(RoomSession Session, LiveRoomInfo Info)> created = [];
+		CatalogChange? change = null;
+
+		await EnsureCatalogAsync(CancellationToken.None);
 
 		lock (_lock)
 		{
@@ -129,9 +148,14 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 			{
 				results[index] = AddResolved(settings[index], resolved, errors, created);
 			}
+
+			if (created.Count > 0)
+			{
+				change = Commit(Catalog);
+			}
 		}
 
-		foreach ((RoomSession session, _, LiveRoomInfo info) in created)
+		foreach ((RoomSession session, LiveRoomInfo info) in created)
 		{
 			session.Apply(info);
 			session.Start();
@@ -139,9 +163,9 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 
 		Touch();
 
-		if (created.Count > 0)
+		if (change is { } added)
 		{
-			await UpdateConfiguredRoomsAsync(configured => configured.Concat(created.Select(static added => added.Room)));
+			await SaveAsync(added);
 		}
 
 		return results;
@@ -185,47 +209,62 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 	{
 		RoomConfig room = settings.ToConfig();
 		RoomSession session;
+		CatalogChange change;
 
+		// 有会话的房间都在目录里，目录还没建立时也就没有会话
 		lock (_lock)
 		{
-			session = Find(room.RoomId) ?? throw new UserFriendlyException(AppLanguage.Current.InvalidRoomId);
+			session = _sessions.GetValueOrDefault(room.RoomId) ?? throw new UserFriendlyException(AppLanguage.Current.InvalidRoomId);
+			change = Commit(Catalog.Replace(room));
 		}
 
 		session.UpdateSettings(room);
 
-		await UpdateConfiguredRoomsAsync(rooms => rooms.Select(existing => existing.RoomId == room.RoomId ? room : existing));
+		await SaveAsync(change);
 	}
 
 	public async Task MoveAsync(IReadOnlyCollection<long> roomIds, long? before, CancellationToken cancellationToken = default)
 	{
 		HashSet<long> moving = [.. roomIds];
+		CatalogChange change;
 
+		// 目录还没建立时也没有会话，没有可移动的房间
 		lock (_lock)
 		{
-			if (!RoomOrder.MoveBefore(_sessions, static session => session.RoomId, moving, before))
+			RoomCatalog catalog = Catalog;
+			RoomCatalog moved = catalog.Move(moving, before);
+
+			if (ReferenceEquals(moved, catalog))
 			{
 				return;
 			}
+
+			change = Commit(moved);
 		}
 
 		Touch();
 
-		await UpdateConfiguredRoomsAsync(rooms =>
-		{
-			List<RoomConfig> moved = [.. rooms];
-			RoomOrder.MoveBefore(moved, static room => room.RoomId, moving, before);
-			return moved;
-		});
+		await SaveAsync(change);
 	}
 
 	public async Task RemoveAsync(IReadOnlyCollection<long> roomIds, CancellationToken cancellationToken = default)
 	{
+		HashSet<long> removing = [.. roomIds];
 		Removal removal;
+		CatalogChange change;
+
+		await EnsureCatalogAsync(CancellationToken.None);
 
 		lock (_lock)
 		{
-			removal = new Removal([.. _sessions.Where(session => roomIds.Contains(session.RoomId))]);
-			_sessions.RemoveAll(session => roomIds.Contains(session.RoomId));
+			removal = new Removal([.. OrderedSessions().Where(session => removing.Contains(session.RoomId))]);
+
+			foreach (RoomSession session in removal.Sessions)
+			{
+				_sessions.Remove(session.RoomId);
+			}
+
+			change = Commit(Catalog.Remove(removing));
 			_closing.Add(removal);
 		}
 
@@ -233,7 +272,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 
 		try
 		{
-			await UpdateConfiguredRoomsAsync(rooms => rooms.Where(room => !roomIds.Contains(room.RoomId)));
+			await SaveAsync(change);
 		}
 		finally
 		{
@@ -260,7 +299,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 
 		lock (_lock)
 		{
-			targets = [.. _sessions.Where(session => roomIds.Contains(session.RoomId)).Select(static session => (session, session.DanmuVersion))];
+			targets = [.. OrderedSessions().Where(session => roomIds.Contains(session.RoomId)).Select(static session => (session, session.DanmuVersion))];
 		}
 
 		Dictionary<long, string> errors = [];
@@ -286,34 +325,46 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 		return RecordingFileLayout.GetRoomDirectory(config.RecordDirectory, roomId);
 	}
 
-	internal RoomSession? FindSession(long roomId)
+	public IDanmakuFeed? TrySubscribe(long roomId)
+	{
+		RoomSession? session;
+
+		lock (_lock)
+		{
+			session = _sessions.GetValueOrDefault(roomId);
+		}
+
+		return session is null ? null : new Feed(roomId, session.Danmaku.Feed, session.Danmaku.Subscribe());
+	}
+
+	public bool IsWritingDanmakuFile(string path)
 	{
 		lock (_lock)
 		{
-			return Find(roomId);
+			return _sessions.Values.Concat(_closing.SelectMany(static removal => removal.Sessions)).Any(session => session.Danmaku.IsWriting(path));
 		}
 	}
 
-	internal bool IsRecordingDanmakuFile(string path)
+	// 在锁内调用
+	private IEnumerable<RoomSession> OrderedSessions()
 	{
-		lock (_lock)
+		foreach (RoomConfig room in Catalog.Rooms)
 		{
-			return _sessions.Concat(_closing.SelectMany(static removal => removal.Sessions)).Any(session => session.Danmaku.IsWriting(path));
+			if (_sessions.TryGetValue(room.RoomId, out RoomSession? session))
+			{
+				yield return session;
+			}
 		}
 	}
 
-	private RoomSession? Find(long roomId)
-	{
-		return _sessions.Find(session => session.RoomId == roomId);
-	}
-
+	// 在锁内调用
 	private RoomSession? FindByAnyId(long roomId)
 	{
-		return roomId > 0 ? _sessions.Find(session => session.RoomId == roomId || session.ShortId == roomId) : null;
+		return roomId > 0 ? OrderedSessions().FirstOrDefault(session => session.RoomId == roomId || session.ShortId == roomId) : null;
 	}
 
-	// 在锁内调用；新会话先加进列表，由调用方到锁外应用房间信息并启动
-	private RoomAddResult AddResolved(RoomSettingsDto settings, Dictionary<long, LiveRoomInfo> resolved, Dictionary<long, string> errors, List<(RoomSession Session, RoomConfig Room, LiveRoomInfo Info)> created)
+	// 在锁内调用；新房间先加进目录和会话，由调用方提交目录，再到锁外应用房间信息并启动
+	private RoomAddResult AddResolved(RoomSettingsDto settings, Dictionary<long, LiveRoomInfo> resolved, Dictionary<long, string> errors, List<(RoomSession Session, LiveRoomInfo Info)> created)
 	{
 		long requested = settings.RoomId;
 
@@ -328,15 +379,17 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 		}
 
 		// 同一批里的短号和长号可能指向同一个房间
-		if (Find(info.RoomId) is not null)
+		if (Catalog.Find(info.RoomId) is not null)
 		{
 			return new RoomAddResult.Skipped(requested);
 		}
 
 		RoomConfig room = (settings with { RoomId = info.RoomId }).ToConfig();
+		RoomCatalog catalog = Catalog.Add(room);
 		RoomSession session = sessionFactory.Create(room, Touch);
-		_sessions.Add(session);
-		created.Add((session, room, info));
+		_catalog = catalog;
+		_sessions.Add(room.RoomId, session);
+		created.Add((session, info));
 		return new RoomAddResult.Added(requested);
 	}
 
@@ -400,10 +453,43 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 		return resolved;
 	}
 
-	// 会话已经改好了，配置不能因为调用方取消而跟它对不上
-	private ValueTask UpdateConfiguredRoomsAsync(Func<IEnumerable<RoomConfig>, IEnumerable<RoomConfig>> change)
+	// 目录在第一次用到时按配置建立；启动之前就能增删房间，这时也要先建好，整份写回配置时才不会丢掉还没启动的房间
+	private async ValueTask EnsureCatalogAsync(CancellationToken cancellationToken)
 	{
-		return configManager.UpdateAsync(config => config with { Rooms = [.. change(config.Rooms)] }, CancellationToken.None);
+		if (Volatile.Read(ref _catalog) is not null)
+		{
+			return;
+		}
+
+		AppConfig config = await configManager.GetAsync(cancellationToken);
+
+		lock (_lock)
+		{
+			_catalog ??= RoomCatalog.Create(config.Rooms);
+		}
+	}
+
+	// 在锁内调用
+	private CatalogChange Commit(RoomCatalog catalog)
+	{
+		_catalog = catalog;
+		return new CatalogChange(++_catalogVersion, catalog.Rooms);
+	}
+
+	// 会话已经改好了，配置不能因为调用方取消而跟它对不上
+	// 并发修改时各自写配置的先后可能和改目录的先后不同：整份写回目录，并且不用旧的目录覆盖新的，配置的顺序才跟会话一致
+	private ValueTask SaveAsync(CatalogChange change)
+	{
+		return configManager.UpdateAsync(config =>
+		{
+			if (change.Version <= _savedVersion)
+			{
+				return config;
+			}
+
+			_savedVersion = change.Version;
+			return config with { Rooms = change.Rooms };
+		}, CancellationToken.None);
 	}
 
 	private void Touch()
@@ -411,11 +497,32 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 		Interlocked.Increment(ref _version);
 	}
 
+	private readonly record struct CatalogChange(long Version, IReadOnlyList<RoomConfig> Rooms);
+
 	// 释放失败由 RemoveAsync 报告，Closed 只表示收尾结束
 	private sealed class Removal(RoomSession[] sessions)
 	{
 		public RoomSession[] Sessions { get; } = sessions;
 
 		public TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+	}
+
+	private sealed class Feed(long roomId, DanmakuLiveFeed feed, IDisposable subscription) : IDanmakuFeed
+	{
+		public long RoomId { get; } = roomId;
+
+		public long Version => feed.Version;
+
+		public DanmakuFeedStatus Status => feed.Status;
+
+		public IReadOnlyList<LiveDanmakuEntryDto> GetEntries(long afterSequence)
+		{
+			return feed.GetEntries(afterSequence);
+		}
+
+		public void Dispose()
+		{
+			subscription.Dispose();
+		}
 	}
 }

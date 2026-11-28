@@ -1,7 +1,6 @@
-using BilibiliLiveRecordDownLoader.Application.Recording;
 using System.Globalization;
 
-namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
+namespace BilibiliLiveRecordDownLoader.Application.Tests.Domain;
 
 public sealed class CandidatePoolTest
 {
@@ -175,6 +174,44 @@ public sealed class CandidatePoolTest
 		}
 	}
 
+	// 调用方在报告时记日志，要记在重新请求之前
+	[Test]
+	public async Task OnlyTheVerifiedBatchFailingToOpenIsReportedBeforeTheNextRequestAsync()
+	{
+		Pool pool = new(TwoHosts);
+
+		await pool.OpenAsync(Always);
+		pool.End(Long);
+		await pool.OpenAsync(Never);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(pool.Retirements).IsEquivalentTo([1], CollectionOrdering.Matching);
+			await Assert.That(pool.Requests).IsEqualTo(2);
+		}
+	}
+
+	[Test]
+	public async Task OnlyTheVerifiedBatchFailingQuicklyIsReportedBeforeTheNextRequestAsync()
+	{
+		Pool pool = new(TwoHosts);
+
+		await pool.OpenAsync(Always);
+		pool.End(Long);
+
+		for (int i = 0; i < 4; ++i)
+		{
+			await pool.OpenAsync(Always);
+			pool.End(Short);
+		}
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(pool.Retirements).IsEquivalentTo([1], CollectionOrdering.Matching);
+			await Assert.That(pool.Requests).IsEqualTo(2);
+		}
+	}
+
 	[Test]
 	public async Task RejectedStreamOfAVerifiedBatchIsSignedAgainAsync()
 	{
@@ -270,14 +307,24 @@ public sealed class CandidatePoolTest
 	}
 
 	// 和录制时一样逐个打开候选流的主机，打开失败就标记
-	private sealed class Pool(Func<string, StreamCandidate[]> create)
+	private sealed class Pool
 	{
-		private readonly CandidatePool _pool = new(NullLogger.Instance);
+		private readonly Func<string, StreamCandidate[]> _create;
+		private readonly CandidatePool _pool;
 		private (StreamCandidate Candidate, Uri Endpoint)? _opened;
+
+		public Pool(Func<string, StreamCandidate[]> create)
+		{
+			_create = create;
+			_pool = new CandidatePool(() => Retirements.Add(Requests));
+		}
 
 		public CandidateRequest Request { get; set; } = new(false, default, [], []);
 
 		public int Requests { get; private set; }
+
+		// 每次报告作废录满过的一批时，已经请求过几批
+		public List<int> Retirements { get; } = [];
 
 		public async Task<string> OpenAsync(Func<StreamCandidate, Uri, Open> opens)
 		{
@@ -320,7 +367,7 @@ public sealed class CandidatePoolTest
 		private Task<CandidateBatch> FetchAsync(CancellationToken cancellationToken)
 		{
 			string sign = (++Requests).ToString(CultureInfo.InvariantCulture);
-			return Task.FromResult(new CandidateBatch(create(sign), new Dictionary<long, string>(), Request));
+			return Task.FromResult(new CandidateBatch(_create(sign), new Dictionary<long, string>(), Request));
 		}
 	}
 }

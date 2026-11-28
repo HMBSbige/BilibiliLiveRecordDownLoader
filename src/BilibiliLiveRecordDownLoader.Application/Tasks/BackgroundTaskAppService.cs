@@ -113,6 +113,15 @@ internal sealed partial class BackgroundTaskAppService(TimeProvider timeProvider
 		await Task.WhenAll(entries.Select(static entry => entry.Completion));
 	}
 
+	// 排着队和在执行的任务还没写完输出，给新任务选路径时要避开
+	internal bool IsTargetReserved(string fullPath)
+	{
+		lock (_lock)
+		{
+			return _entries.Exists(entry => entry.Snapshot is { IsActive: true, TargetPath: { } target } && string.Equals(Path.GetFullPath(target), fullPath, FileOperations.PathComparison));
+		}
+	}
+
 	// 取消回调会就地跑完 FFmpeg 结束进程和任务的收尾，所以在锁外逐个取消
 	private static void CancelEach(TaskEntry[] entries)
 	{
