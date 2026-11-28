@@ -1,6 +1,7 @@
 global using BilibiliLiveRecordDownLoader.Application.Accounts;
 global using BilibiliLiveRecordDownLoader.Application.Common;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Accounts;
+global using BilibiliLiveRecordDownLoader.Application.Contracts.Common;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Lifecycle;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Logging;

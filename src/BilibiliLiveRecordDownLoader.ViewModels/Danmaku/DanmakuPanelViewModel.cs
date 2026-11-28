@@ -106,11 +106,11 @@ public sealed partial class DanmakuPanelViewModel : ViewModelBase
 			File?.Dispose();
 			File = new DanmakuFileViewModel(file, _danmaku);
 		}
-		catch (Exception exception) when (DanmakuFileViewModel.IsExpectedFailure(exception))
+		catch (UserFriendlyException exception)
 		{
 			if (request == _fileRequest)
 			{
-				ErrorMessage = DanmakuFileViewModel.DescribeFailure(exception, path);
+				ErrorMessage = exception.Message;
 			}
 		}
 		finally
@@ -208,11 +208,11 @@ public sealed partial class DanmakuPanelViewModel : ViewModelBase
 			return;
 		}
 
-		try
+		if (_danmaku.TrySubscribe(id) is { } feed)
 		{
-			Live = new LiveDanmakuViewModel(_danmaku.Subscribe(id), _liveFilter, AutoRefresh);
+			Live = new LiveDanmakuViewModel(feed, _liveFilter, AutoRefresh);
 		}
-		catch (KeyNotFoundException)
+		else
 		{
 			Room = null;
 		}

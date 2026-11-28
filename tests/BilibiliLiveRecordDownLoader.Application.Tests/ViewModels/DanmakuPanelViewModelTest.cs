@@ -3,6 +3,7 @@ using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.ViewModels.Danmaku;
 using BilibiliLiveRecordDownLoader.ViewModels.Rooms;
+using ReactiveUI.Primitives;
 using System.Windows.Input;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.ViewModels;
@@ -229,8 +230,8 @@ public sealed class DanmakuPanelViewModelTest
 
 	public static IEnumerable<Func<(Exception Failure, string Message)>> OpenFailures()
 	{
-		yield return static () => (new FileNotFoundException(null, "a.xml"), AppLanguage.Current.FileNotFound.ToString("a.xml"));
-		yield return static () => (new InvalidDataException("不是弹幕文件"), "不是弹幕文件");
+		yield return static () => (new UserFriendlyException(AppLanguage.Current.FileNotFound.ToString("a.xml")), AppLanguage.Current.FileNotFound.ToString("a.xml"));
+		yield return static () => (new UserFriendlyException("不是弹幕文件"), "不是弹幕文件");
 	}
 
 	[Test]
@@ -243,6 +244,23 @@ public sealed class DanmakuPanelViewModelTest
 		await panel.LoadFileAsync("a.xml", cancellationToken);
 
 		await Assert.That((panel.IsOpen, panel.ErrorMessage, panel.File, panel.IsLoadingFile)).IsEqualTo((true, message, null, false));
+	}
+
+	[Test]
+	public async Task UnexpectedOpenFailuresAreLeftToTheGlobalHandlerAsync(CancellationToken cancellationToken)
+	{
+		InvalidDataException failure = new("bug");
+		FakeDanmakuAppService danmaku = new() { OpenFile = (_, _) => throw failure };
+		using DanmakuPanelViewModel panel = Create(danmaku, storagePicker: new PlatformStub { PickDanmakuFile = static _ => "a.xml" });
+		Task<Exception> reported = panel.OpenFileCommand.ThrownExceptions.FirstAsync(cancellationToken);
+
+		((ICommand)panel.OpenFileCommand).Execute(null);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(await reported).IsSameReferenceAs(failure);
+			await Assert.That((panel.ErrorMessage, panel.File, panel.IsLoadingFile)).IsEqualTo((null, null, false));
+		}
 	}
 
 	private sealed class NoRooms : RoomAppServiceStub;

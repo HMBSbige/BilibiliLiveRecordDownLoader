@@ -177,7 +177,7 @@ public sealed partial class MediaToolsViewModel : ViewModelBase
 		{
 			await _mediaTools.QueueRemuxAsync(new RemuxInput(RemuxInput.Trim(), RemuxOutput.Trim(), DeleteRemuxSource, RepairFlv ? new RemuxMode.RepairFlv() : new RemuxMode.Plain()), cancellationToken);
 		}
-		catch (Exception exception) when (IsInputError(exception))
+		catch (UserFriendlyException exception)
 		{
 			RemuxError = exception.Message;
 			return;
@@ -217,7 +217,7 @@ public sealed partial class MediaToolsViewModel : ViewModelBase
 		{
 			await _mediaTools.QueueCutAsync(new CutInput(CutInput.Trim(), CutOutput.Trim(), start, end), cancellationToken);
 		}
-		catch (Exception exception) when (IsInputError(exception))
+		catch (UserFriendlyException exception)
 		{
 			CutError = exception.Message;
 			return;
@@ -245,11 +245,6 @@ public sealed partial class MediaToolsViewModel : ViewModelBase
 	private static bool CanQueue(bool? isFFmpegAvailable, string input, string output)
 	{
 		return isFFmpegAvailable is true && !string.IsNullOrWhiteSpace(input) && !string.IsNullOrWhiteSpace(output);
-	}
-
-	private static bool IsInputError(Exception exception)
-	{
-		return exception is ArgumentException or FileNotFoundException;
 	}
 
 	internal static bool TryParseTimeRange(string startText, string endText, out TimeSpan start, out TimeSpan end)

@@ -2,6 +2,7 @@ using BilibiliLiveRecordDownLoader.Application.Contracts.Media;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.ViewModels.Tools;
+using ReactiveUI.Primitives;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Windows.Input;
@@ -92,7 +93,7 @@ public sealed class MediaToolsViewModelTest
 	public async Task InputErrorsAreShownInTheSectionInsteadOfAsNotificationsAsync(CancellationToken cancellationToken)
 	{
 		using TestDirectory directory = new();
-		FakeMediaTools tools = new() { CutFailure = new FileNotFoundException("文件不存在") };
+		FakeMediaTools tools = new() { CutFailure = new UserFriendlyException("文件不存在") };
 		RecordingNotifications notifications = new();
 		using MediaToolsViewModel viewModel = await CreateWithFFmpegAsync(tools, notifications, cancellationToken);
 
@@ -106,6 +107,24 @@ public sealed class MediaToolsViewModelTest
 		{
 			await Assert.That(shown).IsEqualTo("文件不存在");
 			await Assert.That(notifications.Shown).IsEmpty();
+			await Assert.That(viewModel.CutError).IsNull();
+		}
+	}
+
+	[Test]
+	public async Task UnexpectedFailuresAreLeftToTheGlobalHandlerAsync(CancellationToken cancellationToken)
+	{
+		InvalidOperationException failure = new("bug");
+		FakeMediaTools tools = new() { CutFailure = failure };
+		using MediaToolsViewModel viewModel = await CreateWithFFmpegAsync(tools, new RecordingNotifications(), cancellationToken);
+		Task<Exception> reported = viewModel.QueueCutCommand.ThrownExceptions.FirstAsync(cancellationToken);
+
+		viewModel.CutInput = "a.flv";
+		((ICommand)viewModel.QueueCutCommand).Execute(null);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(await reported).IsSameReferenceAs(failure);
 			await Assert.That(viewModel.CutError).IsNull();
 		}
 	}

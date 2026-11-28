@@ -116,9 +116,9 @@ public sealed partial class DanmakuFileViewModel : ViewModelBase
 				DanmakuOffsetResult.SubtitleNotWritten notWritten => (AppLanguage.Current.DanmakuSubtitleNotWritten.ToString(System.IO.Path.GetFileName(notWritten.Subtitle), notWritten.Error), AppNotificationType.Warning)
 			};
 		}
-		catch (Exception exception) when (IsExpectedFailure(exception))
+		catch (UserFriendlyException exception)
 		{
-			ShowError(DescribeFailure(exception, Path));
+			ShowError(exception.Message);
 		}
 		finally
 		{
@@ -136,21 +136,10 @@ public sealed partial class DanmakuFileViewModel : ViewModelBase
 			string output = await _danmaku.QueueHighlightExportAsync(Path, highlight.Highlight, cancellationToken);
 			(Message, MessageType) = (AppLanguage.Current.HighlightExportQueued.ToString(System.IO.Path.GetFileName(output)), AppNotificationType.Success);
 		}
-		catch (Exception exception) when (IsExpectedFailure(exception))
+		catch (UserFriendlyException exception)
 		{
 			ShowError(exception.Message);
 		}
-	}
-
-	internal static bool IsExpectedFailure(Exception exception)
-	{
-		return exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or ArgumentException;
-	}
-
-	// 系统给的找不到文件的原因没有本地化
-	internal static string DescribeFailure(Exception exception, string path)
-	{
-		return exception is FileNotFoundException ? AppLanguage.Current.FileNotFound.ToString(path) : exception.Message;
 	}
 
 	private void ShowError(string message)

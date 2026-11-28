@@ -6,10 +6,9 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IDanmakuFi
 
 	private const int MinDensityBinSeconds = 5;
 
-	public IDanmakuFeed Subscribe(long roomId)
+	public IDanmakuFeed? TrySubscribe(long roomId)
 	{
-		RoomSession session = rooms.FindSession(roomId) ?? throw new KeyNotFoundException($@"Room {roomId} is not monitored.");
-		return new Feed(roomId, session.Danmaku.Feed, session.Danmaku.Subscribe());
+		return rooms.FindSession(roomId) is { } session ? new Feed(roomId, session.Danmaku.Feed, session.Danmaku.Subscribe()) : null;
 	}
 
 	// 解析和 ASS 排版是 CPU 工作，不能让 await 回到调用方的 UI 线程上执行
@@ -27,7 +26,7 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IDanmakuFi
 	{
 		if (FindVideo(danmakuPath) is not { } video)
 		{
-			throw new FileNotFoundException(AppLanguage.Current.DanmakuVideoNotFound.ToString(Path.GetFileName(danmakuPath)), danmakuPath);
+			throw new UserFriendlyException(AppLanguage.Current.DanmakuVideoNotFound.ToString(Path.GetFileName(danmakuPath)));
 		}
 
 		TimeSpan start = highlight.Start - DanmakuConsts.HighlightExportMargin;
@@ -36,7 +35,17 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IDanmakuFi
 		// 排着队的剪辑还没写出文件，也要避开它的输出，否则两段写进同一个文件，后写完的覆盖先写完的
 		string[] pending = [.. tasks.GetTasks().Where(static task => task.IsActive).Select(static task => task.TargetPath).OfType<string>()];
 		string destination = GetHighlightPath(RecordingFileLayout.GetStem(danmakuPath), video, start, path => fileSystem.FileExists(path) || Array.Exists(pending, target => FileOperations.IsSamePath(target, path)));
-		await mediaTools.QueueCutAsync(new CutInput(video, destination, start, end), cancellationToken);
+
+		try
+		{
+			await mediaTools.QueueCutAsync(new CutInput(video, destination, start, end), cancellationToken);
+		}
+		catch (InvalidOperationException exception)
+		{
+			// 找不到 FFmpeg；媒体工具页在 FFmpeg 可用时才允许提交，弹幕文件页没有这道检查
+			throw new UserFriendlyException(exception.Message, exception);
+		}
+
 		return destination;
 	}
 
@@ -65,12 +74,21 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IDanmakuFi
 
 	private async Task<DanmakuFileDto> OpenFileCoreAsync(string path, CancellationToken cancellationToken)
 	{
-		DanmakuFile file = await files.ReadAsync(path, cancellationToken);
+		DanmakuFile file;
+
+		try
+		{
+			file = await files.ReadAsync(path, cancellationToken);
+		}
+		catch (Exception exception) when (IsFileFailure(exception))
+		{
+			throw DescribeFileFailure(exception, path);
+		}
 
 		// 自己的文件录制刚开始、还没有记录时也是弹幕文件
 		if (file is { Records.Count: 0, IsComplete: false, Source: DanmakuFileSource.Standard })
 		{
-			throw new InvalidDataException(AppLanguage.Current.InvalidDanmakuFile.ToString(path));
+			throw new UserFriendlyException(AppLanguage.Current.InvalidDanmakuFile.ToString(path));
 		}
 
 		DanmakuFileSourceDto source = file.Source switch
@@ -98,7 +116,7 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IDanmakuFi
 		// Linux 上替换正在写的文件不会失败，写入者会接着写进已经删除的旧文件
 		if (rooms.IsRecordingDanmakuFile(path))
 		{
-			throw new IOException(AppLanguage.Current.DanmakuFileInUse.ToString(path));
+			throw new UserFriendlyException(AppLanguage.Current.DanmakuFileInUse.ToString(path));
 		}
 
 		IReadOnlyList<DanmakuRecord> records;
@@ -109,7 +127,11 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IDanmakuFi
 		}
 		catch (InvalidDataException exception)
 		{
-			throw new InvalidDataException(AppLanguage.Current.DanmakuFileNotRewritable, exception);
+			throw new UserFriendlyException(AppLanguage.Current.DanmakuFileNotRewritable, exception);
+		}
+		catch (Exception exception) when (IsFileFailure(exception))
+		{
+			throw DescribeFileFailure(exception, path);
 		}
 
 		if (FindVideo(path) is null)
@@ -133,6 +155,18 @@ internal sealed partial class DanmakuAppService(RoomAppService rooms, IDanmakuFi
 		}
 
 		return new DanmakuOffsetResult.Updated(subtitle);
+	}
+
+	// 文件可能已被删除、被其他程序独占或没有权限，路径也可能不合法
+	private static bool IsFileFailure(Exception exception)
+	{
+		return exception is IOException or UnauthorizedAccessException or ArgumentException;
+	}
+
+	// 系统给的找不到文件的原因没有本地化
+	private static UserFriendlyException DescribeFileFailure(Exception exception, string path)
+	{
+		return new UserFriendlyException(exception is FileNotFoundException ? AppLanguage.Current.FileNotFound.ToString(path) : exception.Message, exception);
 	}
 
 	internal static DanmakuDensityDto ComputeDensity(IReadOnlyList<DanmakuRecord> records)

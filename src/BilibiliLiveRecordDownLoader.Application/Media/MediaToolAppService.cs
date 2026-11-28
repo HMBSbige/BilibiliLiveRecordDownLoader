@@ -30,7 +30,7 @@ internal sealed class MediaToolAppService(IMediaProcessor mediaProcessor, IRecor
 	{
 		if (input.Start < TimeSpan.Zero || input.End <= input.Start)
 		{
-			throw new ArgumentException(AppLanguage.Current.InvalidTimeRange);
+			throw new UserFriendlyException(AppLanguage.Current.InvalidTimeRange);
 		}
 
 		IMediaTranscoder transcoder = await mediaProcessor.GetTranscoderAsync(cancellationToken);
@@ -107,12 +107,24 @@ internal sealed class MediaToolAppService(IMediaProcessor mediaProcessor, IRecor
 	{
 		if (!fileSystem.FileExists(source))
 		{
-			throw new FileNotFoundException(AppLanguage.Current.FileNotFound.ToString(source), source);
+			throw new UserFriendlyException(AppLanguage.Current.FileNotFound.ToString(source));
 		}
 
-		if (FileOperations.IsSamePath(source, destination))
+		bool isSamePath;
+
+		try
 		{
-			throw new ArgumentException(AppLanguage.Current.SameInputAndOutput);
+			isSamePath = FileOperations.IsSamePath(source, destination);
+		}
+		catch (ArgumentException exception)
+		{
+			// 输出路径是用户填的，可能含有路径不允许的字符
+			throw new UserFriendlyException(exception.Message, exception);
+		}
+
+		if (isSamePath)
+		{
+			throw new UserFriendlyException(AppLanguage.Current.SameInputAndOutput);
 		}
 	}
 }

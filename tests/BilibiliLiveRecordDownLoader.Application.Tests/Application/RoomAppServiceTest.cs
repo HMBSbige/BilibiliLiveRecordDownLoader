@@ -127,7 +127,7 @@ public sealed class RoomAppServiceTest
 		await using Harness harness = await Harness.CreateAsync();
 		harness.Handler.FollowingStatus = HttpStatusCode.PreconditionFailed;
 
-		await Assert.ThrowsAsync<InvalidOperationException>(async () => await harness.Rooms.GetFollowedRoomsAsync(cancellationToken).ToListAsync(cancellationToken)).WithMessage(AppLanguage.Current.RequestRateLimited);
+		await Assert.ThrowsExactlyAsync<UserFriendlyException>(async () => await harness.Rooms.GetFollowedRoomsAsync(cancellationToken).ToListAsync(cancellationToken)).WithMessage(AppLanguage.Current.RequestRateLimited);
 	}
 
 	[Test]
@@ -146,7 +146,7 @@ public sealed class RoomAppServiceTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Rooms.AddAsync(Room(404404), cancellationToken)).WithMessage(AppLanguage.Current.RoomNotFound.ToString(404404));
+			await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.AddAsync(Room(404404), cancellationToken)).WithMessage(AppLanguage.Current.RoomNotFound.ToString(404404));
 			await Assert.That(harness.Config.UpdateCount).IsEqualTo(0);
 		}
 	}
@@ -159,7 +159,7 @@ public sealed class RoomAppServiceTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Rooms.AddAsync(Room(732), cancellationToken)).WithMessage(AppLanguage.Current.RoomAlreadyExists.ToString(FirstRoomId));
+			await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.AddAsync(Room(732), cancellationToken)).WithMessage(AppLanguage.Current.RoomAlreadyExists.ToString(FirstRoomId));
 			await Assert.That(harness.Config.UpdateCount).IsEqualTo(updates);
 		}
 	}
@@ -170,7 +170,7 @@ public sealed class RoomAppServiceTest
 		await using Harness harness = await Harness.CreateAsync();
 		harness.Handler.RoomInfoStatus = HttpStatusCode.PreconditionFailed;
 
-		await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Rooms.AddAsync(Room(732), cancellationToken)).WithMessage(AppLanguage.Current.RequestRateLimited);
+		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.AddAsync(Room(732), cancellationToken)).WithMessage(AppLanguage.Current.RequestRateLimited);
 	}
 
 	[Test]
@@ -226,7 +226,20 @@ public sealed class RoomAppServiceTest
 		await using Harness harness = await Harness.CreateAsync();
 		harness.Handler.RoomInfoStatus = HttpStatusCode.PreconditionFailed;
 
-		await Assert.ThrowsAsync<InvalidOperationException>(() => harness.Rooms.RefreshAsync([ExistingRoomId], cancellationToken)).WithMessage(AppLanguage.Current.RequestRateLimited);
+		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.RefreshAsync([ExistingRoomId], cancellationToken)).WithMessage(AppLanguage.Current.RequestRateLimited);
+	}
+
+	[Test]
+	public async Task UpdatingAnUnknownRoomFailsWithoutWritingConfigAsync(CancellationToken cancellationToken)
+	{
+		await using Harness harness = await Harness.CreateAsync();
+		int updates = harness.Config.UpdateCount;
+
+		using (Assert.Multiple())
+		{
+			await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.UpdateAsync(Room(404404), cancellationToken)).WithMessage(AppLanguage.Current.InvalidRoomId);
+			await Assert.That(harness.Config.UpdateCount).IsEqualTo(updates);
+		}
 	}
 
 	[Test]

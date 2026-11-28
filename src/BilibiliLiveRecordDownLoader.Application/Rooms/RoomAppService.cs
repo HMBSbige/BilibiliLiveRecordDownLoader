@@ -82,7 +82,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 		}
 		catch (LivePlatformException exception) when (exception.Error is LivePlatformError.RoomNotFound or LivePlatformError.Blocked)
 		{
-			throw new InvalidOperationException(LivePlatformErrors.Describe(exception, settings.RoomId), exception);
+			throw new UserFriendlyException(LivePlatformErrors.Describe(exception, settings.RoomId), exception);
 		}
 
 		RoomConfig room = (settings with { RoomId = info.RoomId }).ToConfig();
@@ -92,7 +92,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 		{
 			if (Find(room.RoomId) is not null)
 			{
-				throw new InvalidOperationException(AppLanguage.Current.RoomAlreadyExists.ToString(room.RoomId));
+				throw new UserFriendlyException(AppLanguage.Current.RoomAlreadyExists.ToString(room.RoomId));
 			}
 
 			session = sessionFactory.Create(room, Touch);
@@ -177,7 +177,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 		}
 		catch (LivePlatformException exception) when (exception.Error is LivePlatformError.Blocked)
 		{
-			throw new InvalidOperationException(AppLanguage.Current.RequestRateLimited, exception);
+			throw new UserFriendlyException(AppLanguage.Current.RequestRateLimited, exception);
 		}
 	}
 
@@ -188,7 +188,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 
 		lock (_lock)
 		{
-			session = Find(room.RoomId) ?? throw new InvalidOperationException(AppLanguage.Current.InvalidRoomId);
+			session = Find(room.RoomId) ?? throw new UserFriendlyException(AppLanguage.Current.InvalidRoomId);
 		}
 
 		session.UpdateSettings(room);
@@ -276,7 +276,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 
 		if (errors.Count > 0)
 		{
-			throw new InvalidOperationException(string.Join(Environment.NewLine, errors.Values.Distinct(StringComparer.Ordinal)));
+			throw new UserFriendlyException(string.Join(Environment.NewLine, errors.Values.Distinct(StringComparer.Ordinal)));
 		}
 	}
 

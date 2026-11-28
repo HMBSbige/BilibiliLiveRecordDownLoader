@@ -125,7 +125,40 @@ public sealed class MediaToolAppServiceTest
 		MediaToolAppService service = CreateServiceWithoutFFmpeg(CreateTasks());
 		CutInput input = new(directory.Combine("in.mp4"), directory.Combine("out.mp4"), TimeSpan.FromMilliseconds(startMilliseconds), TimeSpan.FromMilliseconds(endMilliseconds));
 
-		await Assert.That(() => service.QueueCutAsync(input, cancellationToken)).ThrowsExactly<ArgumentException>().WithMessage(AppLanguage.Current.InvalidTimeRange);
+		await Assert.That(() => service.QueueCutAsync(input, cancellationToken)).ThrowsExactly<UserFriendlyException>().WithMessage(AppLanguage.Current.InvalidTimeRange);
+	}
+
+	[Test]
+	public async Task MissingSourceIsReportedToTheUserAsync(CancellationToken cancellationToken)
+	{
+		using TestDirectory directory = new();
+		string source = directory.Combine("missing.flv");
+		MediaToolAppService service = CreateService(directory, exitCode: 0);
+
+		await Assert.That(() => service.QueueRemuxAsync(new RemuxInput(source, directory.Combine("out.mp4"), false, new RemuxMode.Plain()), cancellationToken)).ThrowsExactly<UserFriendlyException>().WithMessage(AppLanguage.Current.FileNotFound.ToString(source));
+	}
+
+	[Test]
+	public async Task SameSourceAndDestinationIsReportedToTheUserAsync(CancellationToken cancellationToken)
+	{
+		using TestDirectory directory = new();
+		string source = WriteFile(directory, "in.flv", "source"u8.ToArray());
+		MediaToolAppService service = CreateService(directory, exitCode: 0);
+		CutInput input = new(source, source, TimeSpan.Zero, TimeSpan.FromSeconds(1));
+
+		await Assert.That(() => service.QueueCutAsync(input, cancellationToken)).ThrowsExactly<UserFriendlyException>().WithMessage(AppLanguage.Current.SameInputAndOutput);
+	}
+
+	[Test]
+	public async Task InvalidDestinationIsReportedToTheUserWithTheSystemMessageAsync(CancellationToken cancellationToken)
+	{
+		using TestDirectory directory = new();
+		string source = WriteFile(directory, "in.flv", "source"u8.ToArray());
+		string destination = directory.Combine("out") + "\0.mp4";
+		string expected = Assert.Throws<ArgumentException>(() => Path.GetFullPath(destination)).Message;
+		MediaToolAppService service = CreateService(directory, exitCode: 0);
+
+		await Assert.That(() => service.QueueRemuxAsync(new RemuxInput(source, destination, false, new RemuxMode.Plain()), cancellationToken)).ThrowsExactly<UserFriendlyException>().WithMessage(expected);
 	}
 
 	[Test]

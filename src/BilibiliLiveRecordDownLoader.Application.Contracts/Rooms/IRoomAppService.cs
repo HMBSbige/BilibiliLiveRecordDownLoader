@@ -8,12 +8,15 @@ public interface IRoomAppService
 
 	IReadOnlyList<RoomSnapshot> GetRooms();
 
+	// 房间不存在、被风控拦截或已经添加时抛 UserFriendlyException
 	Task<RoomSnapshot> AddAsync(RoomSettingsDto settings, CancellationToken cancellationToken = default);
 
 	Task<IReadOnlyList<RoomAddResult>> AddRangeAsync(IReadOnlyList<RoomSettingsDto> settings, CancellationToken cancellationToken = default);
 
+	// 未登录时抛 LoginRequiredException，被风控拦截时抛 UserFriendlyException
 	IAsyncEnumerable<FollowedRoomDto> GetFollowedRoomsAsync(CancellationToken cancellationToken = default);
 
+	// 房间不存在时抛 UserFriendlyException
 	Task UpdateAsync(RoomSettingsDto settings, CancellationToken cancellationToken = default);
 
 	// 房间保持相对顺序移到 before 之前，before 为 null 时移到末尾
@@ -22,6 +25,7 @@ public interface IRoomAppService
 
 	Task RemoveAsync(IReadOnlyCollection<long> roomIds, CancellationToken cancellationToken = default);
 
+	// 有房间查询失败时照常更新其余房间，之后抛 UserFriendlyException 汇总失败的原因
 	Task RefreshAsync(IReadOnlyCollection<long> roomIds, CancellationToken cancellationToken = default);
 
 	// 目录不一定已经创建

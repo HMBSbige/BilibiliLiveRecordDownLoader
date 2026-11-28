@@ -2,6 +2,7 @@ using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.ViewModels.Danmaku;
+using ReactiveUI.Primitives;
 using System.Globalization;
 using System.Windows.Input;
 
@@ -106,9 +107,9 @@ public sealed class DanmakuFileViewModelTest
 
 	public static IEnumerable<Func<(Exception Failure, string Message)>> RewriteFailures()
 	{
-		yield return static () => (new InvalidDataException("不是本程序写的"), "不是本程序写的");
-		yield return static () => (new UnauthorizedAccessException("只读"), "只读");
-		yield return static () => (new FileNotFoundException(null, DanmakuPath), AppLanguage.Current.FileNotFound.ToString(DanmakuPath));
+		yield return static () => (new UserFriendlyException("不是本程序写的"), "不是本程序写的");
+		yield return static () => (new UserFriendlyException("只读"), "只读");
+		yield return static () => (new UserFriendlyException(AppLanguage.Current.FileNotFound.ToString(DanmakuPath)), AppLanguage.Current.FileNotFound.ToString(DanmakuPath));
 	}
 
 	[Test]
@@ -122,6 +123,23 @@ public sealed class DanmakuFileViewModelTest
 		await WaitForMessageAsync(viewModel, cancellationToken);
 
 		await Assert.That((viewModel.Message, viewModel.MessageType)).IsEqualTo((message, AppNotificationType.Error));
+	}
+
+	[Test]
+	public async Task UnexpectedRewriteFailuresAreLeftToTheGlobalHandlerAsync(CancellationToken cancellationToken)
+	{
+		IOException failure = new("bug");
+		FakeDanmakuAppService danmaku = new() { ChangeOffset = (_, _) => throw failure };
+		using DanmakuFileViewModel viewModel = new(CreateFile(seconds: [1]), danmaku);
+		Task<Exception> reported = viewModel.RegenerateCommand.ThrownExceptions.FirstAsync(cancellationToken);
+
+		((ICommand)viewModel.RegenerateCommand).Execute(null);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(await reported).IsSameReferenceAs(failure);
+			await Assert.That((viewModel.Message, viewModel.IsBusy)).IsEqualTo((null, false));
+		}
 	}
 
 	[Test]
@@ -148,8 +166,8 @@ public sealed class DanmakuFileViewModelTest
 
 	public static IEnumerable<Func<(Exception Failure, string Message)>> ExportFailures()
 	{
-		yield return static () => (new InvalidOperationException(AppLanguage.Current.FFmpegNotFound), AppLanguage.Current.FFmpegNotFound);
-		yield return static () => (new FileNotFoundException(VideoNotFound, DanmakuPath), VideoNotFound);
+		yield return static () => (new UserFriendlyException(AppLanguage.Current.FFmpegNotFound), AppLanguage.Current.FFmpegNotFound);
+		yield return static () => (new UserFriendlyException(VideoNotFound), VideoNotFound);
 	}
 
 	[Test]

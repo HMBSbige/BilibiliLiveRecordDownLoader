@@ -2,6 +2,7 @@ using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Media;
 using BilibiliLiveRecordDownLoader.Application.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
+using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using Microsoft.Extensions.DependencyInjection;
 using System.Collections.Concurrent;
 
@@ -114,7 +115,64 @@ public sealed class DanmakuAppServiceTest
 		string path = directory.Combine("a.xml");
 		await File.WriteAllTextAsync(path, "not xml", cancellationToken);
 
-		await Assert.ThrowsAsync<InvalidDataException>(() => services.GetRequiredService<IDanmakuAppService>().OpenFileAsync(path, cancellationToken));
+		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().OpenFileAsync(path, cancellationToken)).WithMessage(AppLanguage.Current.InvalidDanmakuFile.ToString(path));
+	}
+
+	[Test]
+	public async Task MissingFileIsReportedWithALocalizedReasonAsync(CancellationToken cancellationToken)
+	{
+		using TestDirectory directory = new();
+		await using ServiceProvider services = CreateServices();
+		string path = directory.Combine("missing.xml");
+
+		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().OpenFileAsync(path, cancellationToken)).WithMessage(AppLanguage.Current.FileNotFound.ToString(path));
+	}
+
+	[Test]
+	public async Task UnreadableFileIsReportedWithTheSystemReasonAsync(CancellationToken cancellationToken)
+	{
+		using TestDirectory directory = new();
+		await using ServiceProvider services = CreateServices();
+		string expected = Assert.Throws<UnauthorizedAccessException>(() => new FileStream(directory.Root, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete).Dispose()).Message;
+
+		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().OpenFileAsync(directory.Root, cancellationToken)).WithMessage(expected);
+	}
+
+	[Test]
+	public async Task FileLockedByAnotherProgramIsReportedWithTheSystemReasonAsync(CancellationToken cancellationToken)
+	{
+		using TestDirectory directory = new();
+		await using ServiceProvider services = CreateServices();
+		string path = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10)], cancellationToken);
+		byte[] content = await File.ReadAllBytesAsync(path, cancellationToken);
+
+		using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+		{
+			string expected = Assert.Throws<IOException>(() => File.ReadAllBytes(path)).Message;
+
+			await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().ChangeOffsetAsync(path, TimeSpan.FromSeconds(5), cancellationToken)).WithMessage(expected);
+		}
+
+		await Assert.That(await File.ReadAllBytesAsync(path, cancellationToken)).IsEquivalentTo(content, CollectionOrdering.Matching);
+	}
+
+	[Test]
+	public async Task OffsetOfAFileFromAnotherProgramIsNotChangedAsync(CancellationToken cancellationToken)
+	{
+		using TestDirectory directory = new();
+		await using ServiceProvider services = CreateServices();
+		string path = directory.Combine("a.xml");
+		await File.WriteAllTextAsync(path, "<?xml version=\"1.0\" encoding=\"UTF-8\"?><i><d p=\"1,1,25,16777215,0,0,0,0\">弹幕</d></i>", cancellationToken);
+
+		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().ChangeOffsetAsync(path, TimeSpan.FromSeconds(5), cancellationToken)).WithMessage(AppLanguage.Current.DanmakuFileNotRewritable);
+	}
+
+	[Test]
+	public async Task UnmonitoredRoomHasNoLiveFeedAsync()
+	{
+		await using ServiceProvider services = CreateServices();
+
+		await Assert.That(services.GetRequiredService<IDanmakuAppService>().TrySubscribe(1)).IsNull();
 	}
 
 	[Test]
@@ -262,7 +320,18 @@ public sealed class DanmakuAppServiceTest
 		await using ServiceProvider services = CreateServices();
 		string path = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10)], cancellationToken);
 
-		await Assert.ThrowsAsync<FileNotFoundException>(() => services.GetRequiredService<IDanmakuAppService>().QueueHighlightExportAsync(path, Highlight, cancellationToken));
+		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().QueueHighlightExportAsync(path, Highlight, cancellationToken)).WithMessage(AppLanguage.Current.DanmakuVideoNotFound.ToString("20260102_030405.xml"));
+	}
+
+	[Test]
+	public async Task HighlightWithoutFFmpegIsReportedToTheUserAsync(CancellationToken cancellationToken)
+	{
+		using TestDirectory directory = new();
+		await using ServiceProvider services = CreateServices(new CutRecorder { Failure = new InvalidOperationException(AppLanguage.Current.FFmpegNotFound) });
+		string path = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10)], cancellationToken);
+		await File.WriteAllBytesAsync(directory.Combine("20260102_030405.flv"), [1], cancellationToken);
+
+		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().QueueHighlightExportAsync(path, Highlight, cancellationToken)).WithMessage(AppLanguage.Current.FFmpegNotFound);
 	}
 
 	[Test]
@@ -290,8 +359,15 @@ public sealed class DanmakuAppServiceTest
 	{
 		public ConcurrentQueue<CutInput> Cuts { get; } = new();
 
+		public Exception? Failure { get; init; }
+
 		public override Task QueueCutAsync(CutInput input, CancellationToken cancellationToken = default)
 		{
+			if (Failure is { } failure)
+			{
+				return Task.FromException(failure);
+			}
+
 			Cuts.Enqueue(input);
 			return Task.CompletedTask;
 		}

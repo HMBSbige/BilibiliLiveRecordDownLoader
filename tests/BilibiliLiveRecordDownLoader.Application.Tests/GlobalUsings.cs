@@ -1,3 +1,4 @@
+global using BilibiliLiveRecordDownLoader.Application.Contracts.Common;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Platform;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Rooms;
 global using BilibiliLiveRecordDownLoader.Application.Contracts.Settings;
