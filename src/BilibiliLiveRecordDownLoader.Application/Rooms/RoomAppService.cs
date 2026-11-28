@@ -2,7 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace BilibiliLiveRecordDownLoader.Application.Rooms;
 
-internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager configManager, RoomSessionFactory sessionFactory) : IRoomAppService, IRoomDanmakuRegistry
+internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigWriter configManager, RoomSessionFactory sessionFactory) : IRoomAppService, IRoomDanmakuRegistry
 {
 	private const int RoomInfoBatchSize = 10;
 

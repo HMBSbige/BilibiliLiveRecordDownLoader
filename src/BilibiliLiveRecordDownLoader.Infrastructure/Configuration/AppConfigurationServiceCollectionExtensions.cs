@@ -6,7 +6,10 @@ public static class AppConfigurationServiceCollectionExtensions
 	{
 		services.AddOptions<AppConfigStorageOptions>();
 		services.TryAddSingleton(TimeProvider.System);
-		services.TryAddSingleton<IAppConfigManager, AppConfigManager>();
+		// 读写的是同一份配置，必须是同一个实例
+		services.TryAddSingleton<AppConfigManager>();
+		services.TryAddSingleton<IAppConfigReader>(static provider => provider.GetRequiredService<AppConfigManager>());
+		services.TryAddSingleton<IAppConfigWriter>(static provider => provider.GetRequiredService<AppConfigManager>());
 
 		return services;
 	}

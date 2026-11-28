@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace BilibiliLiveRecordDownLoader.Application.Recording;
 
-internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFiles, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMp4Converter mp4Converter, IRecordingRemuxQueue remuxQueue, IAppConfigManager configManager, INotificationService notifications, TimeProvider timeProvider, ILogger<RecordingPostProcessor> logger)
+internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFiles, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMp4Converter mp4Converter, IRecordingRemuxQueue remuxQueue, IAppConfigReader configReader, INotificationService notifications, TimeProvider timeProvider, ILogger<RecordingPostProcessor> logger)
 {
 	private static readonly TimeSpan DanmakuCloseTimeout = TimeSpan.FromMinutes(2);
 
@@ -37,7 +37,7 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 			return;
 		}
 
-		if ((await configManager.GetAsync()).NotifyOnRecordingError)
+		if ((await configReader.GetAsync()).NotifyOnRecordingError)
 		{
 			notifications.Show(AppLanguage.Current.PostProcessFailed.ToString(streamer), AppLanguage.Current.PostProcessFailedMessage.ToString(Path.GetFileName(path), failure), AppNotificationType.Error);
 		}

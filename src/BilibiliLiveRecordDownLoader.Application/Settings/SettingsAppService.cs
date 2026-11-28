@@ -1,6 +1,6 @@
 namespace BilibiliLiveRecordDownLoader.Application.Settings;
 
-internal sealed class SettingsAppService(IAppConfigManager configManager) : ISettingsAppService
+internal sealed class SettingsAppService(IAppConfigWriter configManager) : ISettingsAppService
 {
 	public bool IsLegacyConfigImported => configManager.IsLegacyConfigImported;
 

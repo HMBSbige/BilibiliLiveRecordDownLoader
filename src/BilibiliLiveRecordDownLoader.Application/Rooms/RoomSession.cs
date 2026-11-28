@@ -417,7 +417,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 	private async Task NotifyTitleChangedAsync(string title)
 	{
-		if ((await services.ConfigManager.GetAsync()).NotifyOnTitleChange)
+		if ((await services.ConfigReader.GetAsync()).NotifyOnTitleChange)
 		{
 			_notifier.ShowTitleChanged(StreamerName, title);
 		}
@@ -507,7 +507,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 	private async ValueTask<DanmakuRunSettings> GetDanmakuSettingsAsync(CancellationToken cancellationToken)
 	{
-		AppConfig config = await services.ConfigManager.GetAsync(cancellationToken);
+		AppConfig config = await services.ConfigReader.GetAsync(cancellationToken);
 		RoomConfig room = Settings;
 		return new DanmakuRunSettings(DanmakuProfile.Create(config, room), config.RecordDirectory, config.IncludeTitleInFileName, RecordingSplitPolicy.Create(config, room).OnTitleChange);
 	}
@@ -594,7 +594,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 	private async ValueTask<SegmentContext> GetSegmentContextAsync()
 	{
-		AppConfig config = await services.ConfigManager.GetAsync();
+		AppConfig config = await services.ConfigReader.GetAsync();
 		RoomConfig room = Settings;
 		return new SegmentContext(RecordingProfile.Create(config, room), DanmakuProfile.Create(config, room), () => StreamerName);
 	}

@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 namespace BilibiliLiveRecordDownLoader.Application.Accounts;
 
 [SuppressMessage("Design", "CA1001", Justification = "SemaphoreSlim 没有用到等待句柄，不需要释放")]
-internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IAppConfigManager configManager, TimeProvider timeProvider, ILogger<AccountAppService> logger) : IAccountAppService
+internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IAppConfigWriter configManager, TimeProvider timeProvider, ILogger<AccountAppService> logger) : IAccountAppService
 {
 	internal const int MaxConsecutivePollFailures = 5;
 	internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);

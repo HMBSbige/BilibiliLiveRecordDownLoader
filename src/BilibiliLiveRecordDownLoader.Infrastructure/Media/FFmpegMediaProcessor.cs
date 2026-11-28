@@ -3,9 +3,9 @@ using MediaChapter = MediaToolkit.MediaChapter;
 
 namespace BilibiliLiveRecordDownLoader.Infrastructure.Media;
 
-internal sealed class FFmpegMediaProcessor(IAppConfigManager configManager, ILogger<FFmpegMediaProcessor> logger) : IFFmpegTools
+internal sealed class FFmpegMediaProcessor(IAppConfigReader configReader, ILogger<FFmpegMediaProcessor> logger) : IFFmpegTools
 {
-	private readonly FFmpegProvider _ffmpegProvider = new(configManager);
+	private readonly FFmpegProvider _ffmpegProvider = new(configReader);
 
 	internal Func<string, IReadOnlyList<MediaChapter>, CancellationToken, Task> WriteChaptersFile { get; init; } = FFmpegMetadata.WriteChaptersFileAsync;
 

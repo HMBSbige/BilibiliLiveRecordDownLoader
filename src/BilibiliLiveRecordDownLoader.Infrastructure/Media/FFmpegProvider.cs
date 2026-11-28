@@ -2,11 +2,11 @@ using MediaToolkit.FFmpeg;
 
 namespace BilibiliLiveRecordDownLoader.Infrastructure.Media;
 
-internal sealed class FFmpegProvider(IAppConfigManager configManager)
+internal sealed class FFmpegProvider(IAppConfigReader configReader)
 {
 	public async ValueTask<FFmpegRunner?> GetRunnerAsync(CancellationToken cancellationToken = default)
 	{
-		AppConfig config = await configManager.GetAsync(cancellationToken);
+		AppConfig config = await configReader.GetAsync(cancellationToken);
 
 		return FFmpegRunner.Locate(config.FFmpegPath) is { } path ? new FFmpegRunner(path) : null;
 	}

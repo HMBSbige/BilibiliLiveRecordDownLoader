@@ -1,7 +1,9 @@
+using Microsoft.Extensions.DependencyInjection;
+
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 
 // 和真实的管理器一样每次更新换上新的快照：拿着旧快照的地方读不到之后的修改，测试才能发现
-internal sealed class FakeConfigManager(AppConfig? config = null) : IAppConfigManager
+internal sealed class FakeConfigManager(AppConfig? config = null) : IAppConfigWriter
 {
 	private readonly Lock _lock = new();
 	private volatile AppConfig _config = config ?? AppConfig.CreateDefault();
@@ -56,5 +58,15 @@ internal sealed class FakeConfigManager(AppConfig? config = null) : IAppConfigMa
 		}
 
 		Interlocked.Increment(ref _saveCount);
+	}
+}
+
+internal static class FakeConfigServiceCollectionExtensions
+{
+	// 读写两个端口要指向同一份配置
+	public static IServiceCollection AddFakeConfig(this IServiceCollection services, FakeConfigManager? config = null)
+	{
+		config ??= new FakeConfigManager();
+		return services.AddSingleton<IAppConfigReader>(config).AddSingleton<IAppConfigWriter>(config);
 	}
 }

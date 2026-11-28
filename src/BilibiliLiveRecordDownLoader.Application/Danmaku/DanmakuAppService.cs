@@ -2,7 +2,7 @@ using BilibiliLiveRecordDownLoader.Domain.Shared.Media;
 
 namespace BilibiliLiveRecordDownLoader.Application.Danmaku;
 
-internal sealed partial class DanmakuAppService(IRoomDanmakuRegistry rooms, IDanmakuFileStore files, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMediaToolAppService mediaTools, IVideoProbe videoProbe, BackgroundTaskAppService tasks, IAppConfigManager configManager, ILogger<DanmakuAppService> logger) : IDanmakuAppService
+internal sealed partial class DanmakuAppService(IRoomDanmakuRegistry rooms, IDanmakuFileStore files, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMediaToolAppService mediaTools, IVideoProbe videoProbe, BackgroundTaskAppService tasks, IAppConfigReader configReader, ILogger<DanmakuAppService> logger) : IDanmakuAppService
 {
 	internal const int MaxDensityBins = 2000;
 
@@ -143,7 +143,7 @@ internal sealed partial class DanmakuAppService(IRoomDanmakuRegistry rooms, IDan
 		// 弹幕文件已经替换，中途取消会留下偏移和弹幕文件对不上的字幕
 		string subtitle = RecordingFileLayout.GetStem(path) + RecordingFileLayout.SubtitleExtension;
 		VideoResolution? resolution = await ReadResolutionAsync(path, CancellationToken.None);
-		DanmakuSubtitleLabels? labels = (await configManager.GetAsync(CancellationToken.None)).ShowPaidMessagesInSubtitle ? DanmakuTexts.SubtitleLabels : null;
+		DanmakuSubtitleLabels? labels = (await configReader.GetAsync(CancellationToken.None)).ShowPaidMessagesInSubtitle ? DanmakuTexts.SubtitleLabels : null;
 
 		try
 		{

@@ -71,7 +71,7 @@ public sealed class RoomStreamRequestTest
 		await using ServiceProvider services = new ServiceCollection()
 			.AddLogging()
 			.AddSingleton<TimeProvider>(new FakeTimeProvider())
-			.AddSingleton<IAppConfigManager, FakeConfigManager>()
+			.AddFakeConfig()
 			.AddSingleton<INotificationService, RecordingNotifications>()
 			.AddInfrastructure()
 			.AddApplication()

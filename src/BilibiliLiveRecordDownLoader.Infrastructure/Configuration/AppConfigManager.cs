@@ -2,7 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace BilibiliLiveRecordDownLoader.Infrastructure.Configuration;
 
-internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions> storageOptions, TimeProvider timeProvider, ILogger<AppConfigManager> logger) : IAppConfigManager, IDisposable, IAsyncDisposable
+internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions> storageOptions, TimeProvider timeProvider, ILogger<AppConfigManager> logger) : IAppConfigWriter, IDisposable, IAsyncDisposable
 {
 	private const int SaveAttempts = 3;
 

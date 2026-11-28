@@ -16,7 +16,7 @@ public sealed class RoomSessionLoggingTest
 		CapturingLoggerProvider logs = new();
 		await using ServiceProvider services = new ServiceCollection()
 			.AddLogging(builder => builder.AddProvider(logs))
-			.AddSingleton<IAppConfigManager, FakeConfigManager>()
+			.AddFakeConfig()
 			.AddSingleton<INotificationService, RecordingNotifications>()
 			.AddInfrastructure()
 			.AddApplication()

@@ -18,7 +18,7 @@ internal sealed partial class RoomRecordingLoop(IRecordingLoopHost room, RoomSes
 			while (room.ShouldKeepRecording(cancellationToken))
 			{
 				room.SetConnecting();
-				AppConfig config = await services.ConfigManager.GetAsync(cancellationToken);
+				AppConfig config = await services.ConfigReader.GetAsync(cancellationToken);
 				RecordingProfile profile = RecordingProfile.Create(config, room.Settings);
 
 				AttemptEnd end;
@@ -224,7 +224,7 @@ internal sealed partial class RoomRecordingLoop(IRecordingLoopHost room, RoomSes
 	// 一次录制可能持续几个小时，期间改的设置要立即生效，不能一直用这一次开始时取到的快照
 	private AppConfig GetLatestConfig(AppConfig fallback)
 	{
-		return services.ConfigManager.LoadedConfig ?? fallback;
+		return services.ConfigReader.LoadedConfig ?? fallback;
 	}
 
 	// 调用前先记下失败的日志，错误提示在日志之后才出现

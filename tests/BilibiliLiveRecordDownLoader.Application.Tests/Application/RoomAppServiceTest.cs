@@ -504,7 +504,7 @@ public sealed class RoomAppServiceTest
 			ServiceProvider services = new ServiceCollection()
 				.AddLogging()
 				.AddSingleton<TimeProvider>(new FakeTimeProvider())
-				.AddSingleton<IAppConfigManager>(configManager)
+				.AddFakeConfig(configManager)
 				.AddSingleton<INotificationService, RecordingNotifications>()
 				.AddInfrastructure()
 				.AddApplication()

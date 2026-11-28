@@ -91,7 +91,7 @@ public sealed class RecordingSettingsViewModelTest
 		await Assert.That(configManager.LoadedConfig.CodecPriority).IsEquivalentTo(changed, CollectionOrdering.Matching);
 	}
 
-	private sealed class GatedConfigManager(AppConfig config) : IAppConfigManager
+	private sealed class GatedConfigManager(AppConfig config) : IAppConfigWriter
 	{
 		private volatile AppConfig _config = config;
 

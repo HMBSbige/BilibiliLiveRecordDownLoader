@@ -42,11 +42,22 @@ public sealed class CompositionTest
 	[Arguments(typeof(ILiveAccountApi))]
 	[Arguments(typeof(IDanmakuSource))]
 	[Arguments(typeof(ILiveStreamOpener))]
+	[Arguments(typeof(IAppConfigReader))]
+	[Arguments(typeof(IAppConfigWriter))]
 	public async Task DomainPortsResolveAsync(Type port)
 	{
 		await using ServiceProvider provider = CreateServices().BuildServiceProvider();
 
 		await Assert.That(() => provider.GetRequiredService(port)).ThrowsNothing();
+	}
+
+	// 分成两份时，读的一方看不到写入的修改
+	[Test]
+	public async Task ConfigIsReadAndWrittenThroughOneInstanceAsync()
+	{
+		await using ServiceProvider provider = CreateServices().BuildServiceProvider();
+
+		await Assert.That(provider.GetRequiredService<IAppConfigReader>()).IsSameReferenceAs(provider.GetRequiredService<IAppConfigWriter>());
 	}
 
 	private static ServiceCollection CreateServices()

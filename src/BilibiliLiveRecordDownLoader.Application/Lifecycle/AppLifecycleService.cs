@@ -1,10 +1,10 @@
 namespace BilibiliLiveRecordDownLoader.Application.Lifecycle;
 
-internal sealed partial class AppLifecycleService(IAppConfigManager configManager, RoomAppService roomAppService, BackgroundTaskAppService backgroundTaskAppService, RecordingPostProcessor postProcessor, ILogger<AppLifecycleService> logger) : IAppLifecycleService
+internal sealed partial class AppLifecycleService(IAppConfigReader configReader, RoomAppService roomAppService, BackgroundTaskAppService backgroundTaskAppService, RecordingPostProcessor postProcessor, ILogger<AppLifecycleService> logger) : IAppLifecycleService
 {
 	public async Task StartAsync(CancellationToken cancellationToken = default)
 	{
-		AppConfig config = await configManager.GetAsync(cancellationToken);
+		AppConfig config = await configReader.GetAsync(cancellationToken);
 		LogStarting(logger, AppVersion.Current, config.Rooms.Count);
 
 		await roomAppService.StartAsync(cancellationToken);

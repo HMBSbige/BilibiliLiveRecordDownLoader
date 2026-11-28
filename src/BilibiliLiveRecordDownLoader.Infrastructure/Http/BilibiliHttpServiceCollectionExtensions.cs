@@ -12,7 +12,7 @@ internal static class BilibiliHttpServiceCollectionExtensions
 
 	public static IServiceCollection AddBilibiliHttpClients(this IServiceCollection services)
 	{
-		services.TryAddSingleton(static provider => new SwitchableWebProxy(HttpClient.DefaultProxy, provider.GetRequiredService<IAppConfigManager>()));
+		services.TryAddSingleton(static provider => new SwitchableWebProxy(HttpClient.DefaultProxy, provider.GetRequiredService<IAppConfigReader>()));
 		services.TryAddSingleton(CreateIdentity);
 
 		// GitHub API 拒绝不带 User-Agent 的请求
@@ -49,15 +49,15 @@ internal static class BilibiliHttpServiceCollectionExtensions
 
 	private static BilibiliIdentity CreateIdentity(IServiceProvider provider)
 	{
-		IAppConfigManager configManager = provider.GetRequiredService<IAppConfigManager>();
+		IAppConfigReader configReader = provider.GetRequiredService<IAppConfigReader>();
 
 		// 接口和直播流的每个请求都要取一次，而保存在配置锁里同步写盘；加载之后直接读当前快照，不排在保存后面
 		// 快照发布之后不再修改，UA 和 Cookie 总是来自同一份配置
-		return new BilibiliIdentity(cancellationToken => configManager.LoadedConfig is { } loaded ? ValueTask.FromResult(CreateOptions(loaded)) : LoadAsync(cancellationToken));
+		return new BilibiliIdentity(cancellationToken => configReader.LoadedConfig is { } loaded ? ValueTask.FromResult(CreateOptions(loaded)) : LoadAsync(cancellationToken));
 
 		async ValueTask<BilibiliRequestOptions> LoadAsync(CancellationToken cancellationToken)
 		{
-			return CreateOptions(await configManager.GetAsync(cancellationToken));
+			return CreateOptions(await configReader.GetAsync(cancellationToken));
 		}
 	}
 

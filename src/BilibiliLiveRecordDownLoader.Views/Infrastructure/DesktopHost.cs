@@ -35,12 +35,12 @@ public sealed partial class DesktopHost
 	public static void FinishShutdown(TimeSpan timeout)
 	{
 		// 超时后容器可能正在后台释放，那时已无法再解析服务
-		IAppConfigManager? configManager = AppLocator.Current.GetService<IAppConfigManager>();
+		IAppConfigWriter? configWriter = AppLocator.Current.GetService<IAppConfigWriter>();
 		ILogger logger = AppLocator.Current.GetService<ILogger<DesktopHost>>() ?? NullLogger<DesktopHost>.Instance;
 
 		if (!TryStop(logger, timeout))
 		{
-			(configManager as IDisposable)?.Dispose();
+			(configWriter as IDisposable)?.Dispose();
 		}
 
 		// 平台初始化失败时容器还没建好，要在这里刷出 Serilog 异步缓冲里的平台告警

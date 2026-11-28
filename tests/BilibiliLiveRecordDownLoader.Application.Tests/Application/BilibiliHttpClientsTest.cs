@@ -20,7 +20,7 @@ public sealed class BilibiliHttpClientsTest
 		AppConfig config = AppConfig.CreateDefault() with { Cookie = LoginCookie };
 
 		ServiceCollection services = new();
-		services.AddSingleton<IAppConfigManager>(new FakeConfigManager(config));
+		services.AddSingleton<IAppConfigReader>(new FakeConfigManager(config));
 		services.AddBilibiliHttpClients();
 		services.AddHttpClient(clientName).ConfigurePrimaryHttpMessageHandler((handler, _) => ((SocketsHttpHandler)handler).ConnectCallback = server.ConnectAsync);
 		return services.BuildServiceProvider();
@@ -100,10 +100,10 @@ public sealed class BilibiliHttpClientsTest
 		await Assert.That(inner.Cookie).Contains(LoginCookie);
 	}
 
-	private static HttpMessageInvoker CreateInvoker(IAppConfigManager configManager, HttpMessageHandler inner)
+	private static HttpMessageInvoker CreateInvoker(IAppConfigReader configReader, HttpMessageHandler inner)
 	{
 		ServiceCollection services = new();
-		services.AddSingleton(configManager);
+		services.AddSingleton(configReader);
 		services.AddBilibiliHttpClients();
 		using ServiceProvider provider = services.BuildServiceProvider();
 		return new HttpMessageInvoker(new BilibiliRequestHandler(provider.GetRequiredService<BilibiliIdentity>()) { InnerHandler = inner });
@@ -112,25 +112,13 @@ public sealed class BilibiliHttpClientsTest
 	private sealed record ReceivedRequest(string Host, string? Cookie);
 
 	// GetAsync 一直等到 config 完成，模拟配置锁被保存占着或配置还在加载
-	private sealed class PendingConfigManager(AppConfig? loadedConfig, Task<AppConfig> config) : IAppConfigManager
+	private sealed class PendingConfigManager(AppConfig? loadedConfig, Task<AppConfig> config) : IAppConfigReader
 	{
-		public bool IsLegacyConfigImported => false;
-
 		public AppConfig? LoadedConfig => loadedConfig;
 
 		public ValueTask<AppConfig> GetAsync(CancellationToken cancellationToken = default)
 		{
 			return new ValueTask<AppConfig>(config.WaitAsync(cancellationToken));
-		}
-
-		public ValueTask UpdateAsync(Func<AppConfig, AppConfig> update, CancellationToken cancellationToken = default)
-		{
-			throw new NotSupportedException();
-		}
-
-		public ValueTask UpdateAndSaveAsync(Func<AppConfig, AppConfig> update, CancellationToken cancellationToken = default)
-		{
-			throw new NotSupportedException();
 		}
 	}
 

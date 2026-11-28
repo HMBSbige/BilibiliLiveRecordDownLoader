@@ -18,7 +18,7 @@ public sealed class DanmakuAppServiceTest
 		return new ServiceCollection()
 			.AddLogging()
 			.AddSingleton<TimeProvider>(new FakeTimeProvider())
-			.AddSingleton<IAppConfigManager>(new FakeConfigManager(config))
+			.AddFakeConfig(new FakeConfigManager(config))
 			.AddSingleton<INotificationService, RecordingNotifications>()
 			.AddSingleton<IMediaToolAppService>(cuts ?? new CutRecorder())
 			.AddInfrastructure()
