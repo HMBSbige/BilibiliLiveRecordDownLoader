@@ -89,8 +89,7 @@ public sealed class RoomListViewModelTest
 	[Test]
 	public async Task SortOrderIsRestoredFromAndSavedToTheConfigAsync(CancellationToken cancellationToken)
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		config.RoomSortOrder = RoomSortOrder.Name;
+		AppConfig config = AppConfig.CreateDefault() with { RoomSortOrder = RoomSortOrder.Name };
 		FakeConfigManager configManager = new(config);
 		PlatformStub platform = new();
 		using RoomListViewModel viewModel = new(new DialogHostViewModel(), new LoginPromptStub(), new FakeRoomAppService(InitialOrder), new SettingsAppService(configManager), new FakeDanmakuAppService(), platform, platform, new RecordingNotifications(), TimeProvider.System);
@@ -99,7 +98,7 @@ public sealed class RoomListViewModelTest
 		(RoomSortOrder restored, bool canReorder, int updates) = (viewModel.SortOrder, viewModel.CanReorder, configManager.UpdateCount);
 		((ICommand)viewModel.SortByCommand).Execute(RoomSortOrder.Custom);
 
-		await TestWait.UntilAsync(() => config.RoomSortOrder is RoomSortOrder.Custom, "the sort order is saved", cancellationToken);
+		await TestWait.UntilAsync(() => configManager.LoadedConfig.RoomSortOrder is RoomSortOrder.Custom, "the sort order is saved", cancellationToken);
 
 		using (Assert.Multiple())
 		{

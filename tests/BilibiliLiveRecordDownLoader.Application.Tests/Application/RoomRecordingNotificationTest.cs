@@ -308,7 +308,7 @@ public sealed class RoomRecordingNotificationTest
 	{
 		FakeDisk disk = new();
 		await using RecordingLoopHarness loop = new(cancellationToken, disk.CreateFile);
-		await loop.UpdateConfigAsync(static config => config.NotifyOnRecordingError = false);
+		await loop.UpdateConfigAsync(static config => config with { NotifyOnRecordingError = false });
 		loop.GoLive();
 
 		StreamRequest next = await loop.NextStreamAsync();
@@ -323,6 +323,49 @@ public sealed class RoomRecordingNotificationTest
 		{
 			await FailForAsync(loop, next, TimeSpan.FromMinutes(2));
 		}
+
+		await Assert.That(loop.Notifications.Shown).IsEmpty();
+	}
+
+	// 这一次录制开始时还开着提醒，出错时已经关掉了
+	[Test]
+	[Arguments(false)]
+	[Arguments(true)]
+	public async Task RecordingErrorsTurnedOffWhileRecordingAreNotNotifiedAsync(bool isDiskFull, CancellationToken cancellationToken)
+	{
+		FakeDisk disk = new();
+		await using RecordingLoopHarness loop = new(cancellationToken, disk.CreateFile);
+		loop.GoLive();
+
+		StreamRequest next = await loop.NextStreamAsync();
+
+		if (!isDiskFull)
+		{
+			DateTimeOffset start = loop.Time.GetUtcNow();
+
+			// 停在失败满一分钟之前，下一轮失败就该提醒
+			while (loop.Time.GetUtcNow() - start < RecordingFaultTracker.StallThreshold)
+			{
+				await FailEveryStreamAsync(loop, next);
+				next = await loop.NextStreamAfterReconnectDelayAsync();
+			}
+
+			await Assert.That(loop.Notifications.Shown).IsEmpty();
+		}
+
+		await loop.UpdateConfigAsync(static config => config with { NotifyOnRecordingError = false });
+
+		if (isDiskFull)
+		{
+			disk.Fill();
+			await next.AcceptAsync();
+		}
+		else
+		{
+			await FailEveryStreamAsync(loop, next);
+		}
+
+		await loop.NextStreamAfterReconnectDelayAsync();
 
 		await Assert.That(loop.Notifications.Shown).IsEmpty();
 	}

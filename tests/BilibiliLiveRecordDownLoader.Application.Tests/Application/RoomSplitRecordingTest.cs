@@ -17,10 +17,10 @@ public sealed class RoomSplitRecordingTest
 	public async Task TitleChangeWhileRecordingStartsANewFileAtTheNextKeyFrameAsync(bool global, bool? room, int expectedFiles, CancellationToken cancellationToken)
 	{
 		await using RecordingLoopHarness loop = RecordingLoopHarness.CreateSplitting(new RecordingMediaTools(), cancellationToken);
-		await loop.UpdateConfigAsync(static config => config.SplitMode = RecordingSplitMode.None);
+		await loop.UpdateConfigAsync(static config => config with { SplitMode = RecordingSplitMode.None });
 		StreamRequest stream = await StartRecordingAsync(loop);
 
-		await loop.UpdateConfigAsync(config => config.SplitOnTitleChange = global);
+		await loop.UpdateConfigAsync(config => config with { SplitOnTitleChange = global });
 		loop.Settings = loop.Settings with { SplitOnTitleChange = room };
 		loop.Session.Handle(new DanmakuMessage.RoomChanged("new title", null, null));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 2000));
@@ -36,10 +36,10 @@ public sealed class RoomSplitRecordingTest
 	public async Task TitleChangeBeforeRecordingStartsDoesNotSplitAsync(CancellationToken cancellationToken)
 	{
 		await using RecordingLoopHarness loop = RecordingLoopHarness.CreateSplitting(new RecordingMediaTools(), cancellationToken);
-		await loop.UpdateConfigAsync(static config =>
+		await loop.UpdateConfigAsync(static config => config with
 		{
-			config.SplitMode = RecordingSplitMode.None;
-			config.SplitOnTitleChange = true;
+			SplitMode = RecordingSplitMode.None,
+			SplitOnTitleChange = true
 		});
 
 		loop.GoLive();
@@ -57,11 +57,11 @@ public sealed class RoomSplitRecordingTest
 	public async Task FileStartedAfterATitleChangeIsNamedWithTheNewTitleAsync(CancellationToken cancellationToken)
 	{
 		await using RecordingLoopHarness loop = RecordingLoopHarness.CreateSplitting(new RecordingMediaTools(), cancellationToken);
-		await loop.UpdateConfigAsync(static config =>
+		await loop.UpdateConfigAsync(static config => config with
 		{
-			config.SplitMode = RecordingSplitMode.None;
-			config.SplitOnTitleChange = true;
-			config.IncludeTitleInFileName = true;
+			SplitMode = RecordingSplitMode.None,
+			SplitOnTitleChange = true,
+			IncludeTitleInFileName = true
 		});
 		StreamRequest stream = await StartRecordingAsync(loop);
 
@@ -77,10 +77,10 @@ public sealed class RoomSplitRecordingTest
 	public async Task TitleInFileNameFollowsTheSettingWhenEachFileStartsAsync(CancellationToken cancellationToken)
 	{
 		await using RecordingLoopHarness loop = RecordingLoopHarness.CreateSplitting(new RecordingMediaTools(), cancellationToken);
-		await loop.UpdateConfigAsync(static config => config.IncludeTitleInFileName = true);
+		await loop.UpdateConfigAsync(static config => config with { IncludeTitleInFileName = true });
 		StreamRequest stream = await StartRecordingAsync(loop);
 
-		await loop.UpdateConfigAsync(static config => config.IncludeTitleInFileName = false);
+		await loop.UpdateConfigAsync(static config => config with { IncludeTitleInFileName = false });
 		loop.Time.Advance(TimeSpan.FromSeconds(61));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 61_000));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 63_000));
@@ -194,10 +194,10 @@ public sealed class RoomSplitRecordingTest
 	public async Task SplittingTurnedOnWhileRecordingSplitsTheCurrentRecordingAsync(CancellationToken cancellationToken)
 	{
 		await using RecordingLoopHarness loop = RecordingLoopHarness.CreateSplitting(new RecordingMediaTools(), cancellationToken);
-		await loop.UpdateConfigAsync(static config => config.SplitMode = RecordingSplitMode.None);
+		await loop.UpdateConfigAsync(static config => config with { SplitMode = RecordingSplitMode.None });
 		StreamRequest stream = await StartRecordingAsync(loop);
 
-		await loop.UpdateConfigAsync(static config => config.SplitMode = RecordingSplitMode.Duration);
+		await loop.UpdateConfigAsync(static config => config with { SplitMode = RecordingSplitMode.Duration });
 		loop.Time.Advance(TimeSpan.FromSeconds(61));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 61_000));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.InterFrame, 61_033));
@@ -212,14 +212,14 @@ public sealed class RoomSplitRecordingTest
 	{
 		RecordingMediaTools mediaTools = new();
 		await using RecordingLoopHarness loop = RecordingLoopHarness.CreateSplitting(mediaTools, cancellationToken);
-		await loop.UpdateConfigAsync(static config => config.ConvertToMp4 = false);
+		await loop.UpdateConfigAsync(static config => config with { ConvertToMp4 = false });
 		StreamRequest stream = await StartRecordingAsync(loop);
 		loop.Time.Advance(TimeSpan.FromSeconds(61));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 61_000));
 		await stream.SendAndWaitAsync(Frame(VideoPacket.KeyFrame, 63_000));
 
 		await loop.WaitUntilAsync(() => Directory.GetFiles(loop.RoomDirectory, "*.flv").Length >= 2, "2 recordings exist");
-		await loop.UpdateConfigAsync(static config => config.ConvertToMp4 = true);
+		await loop.UpdateConfigAsync(static config => config with { ConvertToMp4 = true });
 		await stream.EndAsync();
 		await loop.StopAsync();
 		QueuedRemux converted = await Assert.That(mediaTools.Remuxes).HasSingleItem();

@@ -24,11 +24,11 @@ public sealed class AppConfigManagerTest : IDisposable
 	{
 		await using (AppConfigManager manager = Create())
 		{
-			await manager.UpdateAsync(static config =>
+			await manager.UpdateAsync(static config => config with
 			{
-				config.RecordDirectory = "录播";
-				config.Theme = AppTheme.Dark;
-				config.Rooms = [.. config.Rooms, new RoomConfig { RoomId = 732, SplitMode = RecordingSplitMode.Size }];
+				RecordDirectory = "录播",
+				Theme = AppTheme.Dark,
+				Rooms = [.. config.Rooms, new RoomConfig { RoomId = 732, SplitMode = RecordingSplitMode.Size }]
 			}, cancellationToken);
 		}
 
@@ -63,7 +63,7 @@ public sealed class AppConfigManagerTest : IDisposable
 				loaded = await manager.GetAsync(cancellationToken);
 			}
 
-			await manager.UpdateAsync(static config => config.Theme = AppTheme.Dark, cancellationToken);
+			await manager.UpdateAsync(static config => config with { Theme = AppTheme.Dark }, cancellationToken);
 		}
 
 		using (Assert.Multiple())
@@ -78,7 +78,7 @@ public sealed class AppConfigManagerTest : IDisposable
 	public async Task PendingChangesAreFlushedOnDisposeAsync(CancellationToken cancellationToken)
 	{
 		AppConfigManager manager = Create(TimeSpan.FromMinutes(1), time: new FakeTimeProvider());
-		await manager.UpdateAsync(static config => config.Language = "zh-Hans", cancellationToken);
+		await manager.UpdateAsync(static config => config with { Language = "zh-Hans" }, cancellationToken);
 		await Assert.That(File.Exists(ConfigPath)).IsFalse();
 
 		// 测的就是同步 Dispose
@@ -114,7 +114,7 @@ public sealed class AppConfigManagerTest : IDisposable
 
 		using (CancellationTokenSource caller = new())
 		{
-			await manager.UpdateAsync(static config => config.Language = "zh-Hans", caller.Token);
+			await manager.UpdateAsync(static config => config with { Language = "zh-Hans" }, caller.Token);
 			await caller.CancelAsync();
 		}
 
@@ -132,7 +132,7 @@ public sealed class AppConfigManagerTest : IDisposable
 		Directory.CreateDirectory(ConfigPath + ".tmp");
 		await using AppConfigManager manager = Create(time: time);
 
-		await manager.UpdateAsync(static config => config.Language = "zh-Hans", cancellationToken);
+		await manager.UpdateAsync(static config => config with { Language = "zh-Hans" }, cancellationToken);
 		await time.TimerCreated.Task.WaitAsync(TestWait.DefaultTimeout, cancellationToken);
 		Directory.Delete(ConfigPath + ".tmp");
 		time.Advance(TimeSpan.FromMinutes(1));
@@ -146,17 +146,64 @@ public sealed class AppConfigManagerTest : IDisposable
 	{
 		await using AppConfigManager manager = Create(TimeSpan.FromMinutes(1), time: new FakeTimeProvider());
 
-		await manager.UpdateAndSaveAsync(static config => config.Language = "zh-Hans", cancellationToken);
+		await manager.UpdateAndSaveAsync(static config => config with { Language = "zh-Hans" }, cancellationToken);
 		await Assert.That((await ReadSavedAsync(cancellationToken))[nameof(AppConfig.Language)]?.GetValue<string>()).IsEqualTo("zh-Hans");
 		Directory.CreateDirectory(ConfigPath + ".tmp");
 
-		Exception? exception = await Assert.ThrowsAsync<Exception>(async () => await manager.UpdateAndSaveAsync(static config => config.Language = "en", cancellationToken));
+		Exception? exception = await Assert.ThrowsAsync<Exception>(async () => await manager.UpdateAndSaveAsync(static config => config with { Language = "en" }, cancellationToken));
 
 		using (Assert.Multiple())
 		{
 			// 用目录占住临时文件时，各平台抛出的异常类型不同
 			await Assert.That(exception is IOException or UnauthorizedAccessException).IsTrue();
 			await Assert.That((await ReadSavedAsync(cancellationToken))[nameof(AppConfig.Language)]?.GetValue<string>()).IsEqualTo("zh-Hans");
+			await Assert.That((await manager.GetAsync(cancellationToken)).Language).IsEqualTo("en");
+		}
+	}
+
+	[Test]
+	public async Task PublishedSnapshotIsNotChangedByLaterUpdatesAsync(CancellationToken cancellationToken)
+	{
+		await using AppConfigManager manager = Create();
+		AppConfig before = await manager.GetAsync(cancellationToken);
+		AppConfig original = before with { };
+
+		await manager.UpdateAsync(static config => config with
+		{
+			Theme = AppTheme.Dark,
+			Rooms = [.. config.Rooms, new RoomConfig { RoomId = 732 }]
+		}, cancellationToken);
+		AppConfig after = await manager.GetAsync(cancellationToken);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(before).IsEqualTo(original);
+			await Assert.That(after.Theme).IsEqualTo(AppTheme.Dark);
+			await Assert.That(RoomIds(after)).IsEquivalentTo([732L], CollectionOrdering.Matching);
+			await Assert.That(manager.LoadedConfig).IsSameReferenceAs(after);
+		}
+	}
+
+	[Test]
+	public async Task UpdateThatThrowsLeavesTheConfigUnchangedAsync(CancellationToken cancellationToken)
+	{
+		InvalidOperationException failure = new("boom");
+		AppConfig before;
+		Exception? thrown;
+		AppConfig after;
+
+		await using (AppConfigManager manager = Create())
+		{
+			before = await manager.GetAsync(cancellationToken);
+			thrown = await Assert.ThrowsAsync<InvalidOperationException>(async () => await manager.UpdateAsync(_ => throw failure, cancellationToken));
+			after = await manager.GetAsync(cancellationToken);
+		}
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(thrown).IsSameReferenceAs(failure);
+			await Assert.That(after).IsSameReferenceAs(before);
+			await Assert.That(File.Exists(ConfigPath)).IsFalse();
 		}
 	}
 
@@ -224,10 +271,10 @@ public sealed class AppConfigManagerTest : IDisposable
 	{
 		await using AppConfigManager manager = Create();
 
-		await manager.UpdateAsync(static config =>
+		await manager.UpdateAsync(static config => config with
 		{
-			config.DanmakuOffset = TimeSpan.FromMinutes(10);
-			config.SplitDuration = TimeSpan.Zero;
+			DanmakuOffset = TimeSpan.FromMinutes(10),
+			SplitDuration = TimeSpan.Zero
 		}, cancellationToken);
 		AppConfig config = await manager.GetAsync(cancellationToken);
 
@@ -258,12 +305,12 @@ public sealed class AppConfigManagerTest : IDisposable
 	{
 		await using (AppConfigManager manager = Create())
 		{
-			await manager.UpdateAsync(static config => config.Rooms = [.. config.Rooms, new RoomConfig { RoomId = 732 }], cancellationToken);
+			await manager.UpdateAsync(static config => config with { Rooms = [.. config.Rooms, new RoomConfig { RoomId = 732 }] }, cancellationToken);
 		}
 
 		await using (AppConfigManager manager = Create())
 		{
-			await manager.UpdateAsync(static config => config.Theme = AppTheme.Dark, cancellationToken);
+			await manager.UpdateAsync(static config => config with { Theme = AppTheme.Dark }, cancellationToken);
 		}
 
 		await WriteFileAsync(ConfigFileName, content, cancellationToken);
@@ -471,7 +518,7 @@ public sealed class AppConfigManagerTest : IDisposable
 				loaded = await manager.GetAsync(cancellationToken);
 			}
 
-			await manager.UpdateAsync(static config => config.Theme = AppTheme.Dark, cancellationToken);
+			await manager.UpdateAsync(static config => config with { Theme = AppTheme.Dark }, cancellationToken);
 		}
 
 		using (Assert.Multiple())
@@ -663,7 +710,7 @@ public sealed class AppConfigManagerTest : IDisposable
 		await using (AppConfigManager manager = Create())
 		{
 			loaded = (await manager.GetAsync(cancellationToken)).Rooms.Select(static room => room.Quality.Qn);
-			await manager.UpdateAsync(static config => config.Theme = AppTheme.Dark, cancellationToken);
+			await manager.UpdateAsync(static config => config with { Theme = AppTheme.Dark }, cancellationToken);
 		}
 
 		JsonArray rooms = (await ReadSavedAsync(cancellationToken))[nameof(AppConfig.Rooms)] as JsonArray ?? [];
@@ -689,7 +736,7 @@ public sealed class AppConfigManagerTest : IDisposable
 		await using (AppConfigManager manager = Create())
 		{
 			loaded = await manager.GetAsync(cancellationToken);
-			await manager.UpdateAsync(static config => config.RemoveFillerData = true, cancellationToken);
+			await manager.UpdateAsync(static config => config with { RemoveFillerData = true }, cancellationToken);
 		}
 
 		JsonObject saved = await ReadSavedAsync(cancellationToken);

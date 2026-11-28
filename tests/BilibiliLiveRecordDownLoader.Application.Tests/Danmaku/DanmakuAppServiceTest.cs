@@ -123,8 +123,7 @@ public sealed class DanmakuAppServiceTest
 	public async Task ChangingTheOffsetRewritesTheFileAndRegeneratesTheSubtitleAsync(bool showPaidMessages, CancellationToken cancellationToken)
 	{
 		using TestDirectory directory = new();
-		AppConfig config = AppConfig.CreateDefault();
-		config.ShowPaidMessagesInSubtitle = showPaidMessages;
+		AppConfig config = AppConfig.CreateDefault() with { ShowPaidMessagesInSubtitle = showPaidMessages };
 		await using ServiceProvider services = CreateServices(config: config);
 		string path = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10), new DanmakuRecord.SuperChat(TimeSpan.FromSeconds(20), 1, "老板", 30000, TimeSpan.FromSeconds(60), "醒目留言")], cancellationToken);
 		await File.WriteAllBytesAsync(directory.Combine("20260102_030405.flv"), Flv(1280, 720), cancellationToken);

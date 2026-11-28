@@ -5,8 +5,7 @@ public sealed class DanmakuProfileTest
 	[Test]
 	public async Task RoomOffsetOverridesTheGlobalOneAsync()
 	{
-		AppConfig app = AppConfig.CreateDefault();
-		app.DanmakuOffset = TimeSpan.FromSeconds(2);
+		AppConfig app = AppConfig.CreateDefault() with { DanmakuOffset = TimeSpan.FromSeconds(2) };
 
 		DanmakuProfile inherited = DanmakuProfile.Create(app, new RoomConfig { RoomId = 1 });
 		DanmakuProfile overridden = DanmakuProfile.Create(app, new RoomConfig { RoomId = 1, DanmakuOffset = TimeSpan.FromSeconds(-1) });

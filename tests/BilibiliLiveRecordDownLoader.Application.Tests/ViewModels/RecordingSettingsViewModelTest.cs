@@ -9,12 +9,14 @@ public sealed class RecordingSettingsViewModelTest
 	[Test]
 	public async Task SplitAndFileNameSettingsAreRestoredFromAndSavedToTheConfigAsync(CancellationToken cancellationToken)
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		config.SplitMode = RecordingSplitMode.Size;
-		config.SplitDuration = TimeSpan.FromMinutes(30);
-		config.SplitSizeMebibytes = 2000;
-		config.SplitOnTitleChange = true;
-		config.IncludeTitleInFileName = false;
+		AppConfig config = AppConfig.CreateDefault() with
+		{
+			SplitMode = RecordingSplitMode.Size,
+			SplitDuration = TimeSpan.FromMinutes(30),
+			SplitSizeMebibytes = 2000,
+			SplitOnTitleChange = true,
+			IncludeTitleInFileName = false
+		};
 		FakeConfigManager configManager = new(config);
 		using RecordingSettingsViewModel viewModel = new(new SettingsAppService(configManager));
 
@@ -28,6 +30,7 @@ public sealed class RecordingSettingsViewModelTest
 		viewModel.IncludeTitleInFileName = true;
 
 		await TestWait.UntilAsync(() => configManager.UpdateCount >= 5, "all five changes are saved", cancellationToken);
+		AppConfig saved = configManager.LoadedConfig;
 
 		using (Assert.Multiple())
 		{
@@ -36,19 +39,21 @@ public sealed class RecordingSettingsViewModelTest
 			await Assert.That((isBySize, isByDuration)).IsEqualTo((true, false));
 			await Assert.That(updates).IsEqualTo(0);
 			await Assert.That((viewModel.IsSplitBySize, viewModel.IsSplitByDuration)).IsEqualTo((false, true));
-			await Assert.That(config.SplitMode).IsEqualTo(RecordingSplitMode.Duration);
-			await Assert.That(config.SplitDuration).IsEqualTo(TimeSpan.FromMinutes(90));
-			await Assert.That(config.SplitSizeMebibytes).IsEqualTo(512);
-			await Assert.That((config.SplitOnTitleChange, config.IncludeTitleInFileName)).IsEqualTo((false, true));
+			await Assert.That(saved.SplitMode).IsEqualTo(RecordingSplitMode.Duration);
+			await Assert.That(saved.SplitDuration).IsEqualTo(TimeSpan.FromMinutes(90));
+			await Assert.That(saved.SplitSizeMebibytes).IsEqualTo(512);
+			await Assert.That((saved.SplitOnTitleChange, saved.IncludeTitleInFileName)).IsEqualTo((false, true));
 		}
 	}
 
 	[Test]
 	public async Task NumberBeingTypedIsSavedOnceItStopsChangingAsync(CancellationToken cancellationToken)
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		config.SplitMode = RecordingSplitMode.Duration;
-		config.SplitDuration = TimeSpan.FromMinutes(60);
+		AppConfig config = AppConfig.CreateDefault() with
+		{
+			SplitMode = RecordingSplitMode.Duration,
+			SplitDuration = TimeSpan.FromMinutes(60)
+		};
 		FakeConfigManager configManager = new(config);
 		using RecordingSettingsViewModel viewModel = new(new SettingsAppService(configManager));
 		viewModel.ApplySettings(config.ToSettingsDto());
@@ -56,14 +61,14 @@ public sealed class RecordingSettingsViewModelTest
 		viewModel.SplitDurationMinutes = 6;
 		viewModel.SplitDurationMinutes = 9;
 		viewModel.SplitDurationMinutes = 90;
-		TimeSpan whileTyping = config.SplitDuration;
+		TimeSpan whileTyping = configManager.LoadedConfig.SplitDuration;
 
 		await TestWait.UntilAsync(() => configManager.UpdateCount >= 1, "the change is saved", cancellationToken);
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(whileTyping).IsEqualTo(TimeSpan.FromMinutes(60));
-			await Assert.That(config.SplitDuration).IsEqualTo(TimeSpan.FromMinutes(90));
+			await Assert.That(configManager.LoadedConfig.SplitDuration).IsEqualTo(TimeSpan.FromMinutes(90));
 			await Assert.That(configManager.UpdateCount).IsEqualTo(1);
 		}
 	}
@@ -83,11 +88,13 @@ public sealed class RecordingSettingsViewModelTest
 		configManager.Gate.SetResult();
 		await configManager.Updated.Task.WaitAsync(cancellationToken);
 
-		await Assert.That(config.CodecPriority).IsEquivalentTo(changed, CollectionOrdering.Matching);
+		await Assert.That(configManager.LoadedConfig.CodecPriority).IsEquivalentTo(changed, CollectionOrdering.Matching);
 	}
 
 	private sealed class GatedConfigManager(AppConfig config) : IAppConfigManager
 	{
+		private volatile AppConfig _config = config;
+
 		public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		public TaskCompletionSource Gate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -96,22 +103,22 @@ public sealed class RecordingSettingsViewModelTest
 
 		public bool IsLegacyConfigImported => false;
 
-		public AppConfig LoadedConfig => config;
+		public AppConfig LoadedConfig => _config;
 
 		public ValueTask<AppConfig> GetAsync(CancellationToken cancellationToken = default)
 		{
-			return ValueTask.FromResult(config);
+			return ValueTask.FromResult(_config);
 		}
 
-		public async ValueTask UpdateAsync(Action<AppConfig> update, CancellationToken cancellationToken = default)
+		public async ValueTask UpdateAsync(Func<AppConfig, AppConfig> update, CancellationToken cancellationToken = default)
 		{
 			Entered.TrySetResult();
 			await Gate.Task.WaitAsync(cancellationToken);
-			update(config);
+			_config = update(_config);
 			Updated.TrySetResult();
 		}
 
-		public ValueTask UpdateAndSaveAsync(Action<AppConfig> update, CancellationToken cancellationToken = default)
+		public ValueTask UpdateAndSaveAsync(Func<AppConfig, AppConfig> update, CancellationToken cancellationToken = default)
 		{
 			return UpdateAsync(update, cancellationToken);
 		}

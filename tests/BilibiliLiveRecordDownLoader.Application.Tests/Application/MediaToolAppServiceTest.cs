@@ -379,8 +379,7 @@ public sealed class MediaToolAppServiceTest
 
 	private static MediaToolAppService CreateService(TestDirectory directory, int exitCode, BackgroundTaskAppService? tasks = null, bool waitsForQuit = false, Func<string, IReadOnlyList<MediaChapter>, CancellationToken, Task>? writeChaptersFile = null)
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		config.FFmpegPath = CreateFakeFFmpeg(directory, exitCode, waitsForQuit);
+		AppConfig config = AppConfig.CreateDefault() with { FFmpegPath = CreateFakeFFmpeg(directory, exitCode, waitsForQuit) };
 		FFmpegMediaProcessor processor = new(new FakeConfigManager(config), NullLogger<FFmpegMediaProcessor>.Instance)
 		{
 			WriteChaptersFile = writeChaptersFile ?? FFmpegMetadata.WriteChaptersFileAsync

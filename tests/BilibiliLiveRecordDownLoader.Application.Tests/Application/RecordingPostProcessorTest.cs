@@ -103,8 +103,7 @@ public sealed class RecordingPostProcessorTest
 		using TestDirectory directory = new();
 		string path = CreateRecording(directory, RecordingRetention.MinimumLength);
 		RecordingNotifications notifications = new();
-		AppConfig config = AppConfig.CreateDefault();
-		config.NotifyOnRecordingError = notifyOnRecordingError;
+		AppConfig config = AppConfig.CreateDefault() with { NotifyOnRecordingError = notifyOnRecordingError };
 
 		await Create(new QueuedRemuxes(status, "boom"), notifications, config).ProcessAsync(path, CreateProfile(directory), Streamer, null, NoDanmaku);
 
@@ -340,9 +339,11 @@ public sealed class RecordingPostProcessorTest
 
 	private static RecordingProfile CreateProfile(TestDirectory directory, bool convertToMp4 = true)
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		config.RecordDirectory = directory.Root;
-		config.ConvertToMp4 = convertToMp4;
+		AppConfig config = AppConfig.CreateDefault() with
+		{
+			RecordDirectory = directory.Root,
+			ConvertToMp4 = convertToMp4
+		};
 		return RecordingProfile.Create(config, new RoomConfig { RoomId = 1 });
 	}
 

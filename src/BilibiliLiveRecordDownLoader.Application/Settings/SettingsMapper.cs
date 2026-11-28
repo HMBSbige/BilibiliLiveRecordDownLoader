@@ -45,41 +45,44 @@ internal static class SettingsMapper
 		}
 
 		// 编译器只检查 ToSettingsDto 有没有漏掉属性，这个方向由往返测试检查
-		public void Apply(AppSettingsDto settings)
+		public AppConfig With(AppSettingsDto settings)
 		{
-			config.Language = settings.Language;
-			config.Theme = settings.Theme;
-			config.AutoCheckUpdate = settings.AutoCheckUpdate;
-			config.IncludePreRelease = settings.IncludePreRelease;
-			config.WindowWidth = settings.WindowWidth;
-			config.WindowHeight = settings.WindowHeight;
-			config.RoomSortOrder = settings.RoomSortOrder;
-			config.RecordDirectory = settings.RecordDirectory;
-			config.FFmpegPath = settings.FFmpegPath;
-			config.UserAgent = settings.UserAgent;
-			config.AutoRenewCookie = settings.AutoRenewCookie;
-			config.UseSystemProxy = settings.UseSystemProxy;
-			config.CodecPriority = settings.CodecPriority;
-			config.FormatPriority = settings.FormatPriority;
-			config.StreamHostSelection = settings.StreamHostSelection;
-			config.ConvertToMp4 = settings.ConvertToMp4;
-			config.DeleteAfterConvert = settings.DeleteAfterConvert;
-			config.SplitMode = settings.SplitMode;
-			config.SplitDuration = settings.SplitDuration;
-			config.SplitSizeMebibytes = settings.SplitSizeMebibytes;
-			config.SplitOnTitleChange = settings.SplitOnTitleChange;
-			config.IncludeTitleInFileName = settings.IncludeTitleInFileName;
-			config.NotifyOnRecordingError = settings.NotifyOnRecordingError;
-			config.NotifyOnTitleChange = settings.NotifyOnTitleChange;
-			config.RemoveFillerData = settings.RemoveFillerData;
-			config.RecordSuperChats = settings.RecordSuperChats;
-			config.GiftMode = settings.GiftMode;
-			config.RecordGuards = settings.RecordGuards;
-			config.DanmakuOffset = settings.DanmakuOffset;
-			config.GenerateDanmakuSubtitle = settings.GenerateDanmakuSubtitle;
-			config.ShowPaidMessagesInSubtitle = settings.ShowPaidMessagesInSubtitle;
-			config.SaveRawDanmaku = settings.SaveRawDanmaku;
-			config.WriteChaptersOnConvert = settings.WriteChaptersOnConvert;
+			return config with
+			{
+				Language = settings.Language,
+				Theme = settings.Theme,
+				AutoCheckUpdate = settings.AutoCheckUpdate,
+				IncludePreRelease = settings.IncludePreRelease,
+				WindowWidth = settings.WindowWidth,
+				WindowHeight = settings.WindowHeight,
+				RoomSortOrder = settings.RoomSortOrder,
+				RecordDirectory = settings.RecordDirectory,
+				FFmpegPath = settings.FFmpegPath,
+				UserAgent = settings.UserAgent,
+				AutoRenewCookie = settings.AutoRenewCookie,
+				UseSystemProxy = settings.UseSystemProxy,
+				CodecPriority = settings.CodecPriority,
+				FormatPriority = settings.FormatPriority,
+				StreamHostSelection = settings.StreamHostSelection,
+				ConvertToMp4 = settings.ConvertToMp4,
+				DeleteAfterConvert = settings.DeleteAfterConvert,
+				SplitMode = settings.SplitMode,
+				SplitDuration = settings.SplitDuration,
+				SplitSizeMebibytes = settings.SplitSizeMebibytes,
+				SplitOnTitleChange = settings.SplitOnTitleChange,
+				IncludeTitleInFileName = settings.IncludeTitleInFileName,
+				NotifyOnRecordingError = settings.NotifyOnRecordingError,
+				NotifyOnTitleChange = settings.NotifyOnTitleChange,
+				RemoveFillerData = settings.RemoveFillerData,
+				RecordSuperChats = settings.RecordSuperChats,
+				GiftMode = settings.GiftMode,
+				RecordGuards = settings.RecordGuards,
+				DanmakuOffset = settings.DanmakuOffset,
+				GenerateDanmakuSubtitle = settings.GenerateDanmakuSubtitle,
+				ShowPaidMessagesInSubtitle = settings.ShowPaidMessagesInSubtitle,
+				SaveRawDanmaku = settings.SaveRawDanmaku,
+				WriteChaptersOnConvert = settings.WriteChaptersOnConvert
+			};
 		}
 	}
 }

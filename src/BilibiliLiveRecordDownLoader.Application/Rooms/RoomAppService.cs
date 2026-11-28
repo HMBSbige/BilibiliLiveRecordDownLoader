@@ -403,7 +403,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 	// 会话已经改好了，配置不能因为调用方取消而跟它对不上
 	private ValueTask UpdateConfiguredRoomsAsync(Func<IEnumerable<RoomConfig>, IEnumerable<RoomConfig>> change)
 	{
-		return configManager.UpdateAsync(config => config.Rooms = [.. change(config.Rooms)], CancellationToken.None);
+		return configManager.UpdateAsync(config => config with { Rooms = [.. change(config.Rooms)] }, CancellationToken.None);
 	}
 
 	private void Touch()

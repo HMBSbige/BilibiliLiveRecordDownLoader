@@ -11,8 +11,7 @@ public sealed class GeneralSettingsViewModelTest
 	[Arguments("  records  ", "records")]
 	public async Task RecordDirectoryShowsTheDirectoryThatIsSavedAsync(string typed, string? expected, CancellationToken cancellationToken)
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		config.RecordDirectory = "old";
+		AppConfig config = AppConfig.CreateDefault() with { RecordDirectory = "old" };
 		FakeConfigManager configManager = new(config);
 		PlatformStub platform = new();
 		using GeneralSettingsViewModel viewModel = new(new SettingsAppService(configManager), new NoDiskSpace(), new UnsupportedAutoStart(), platform, platform);
@@ -21,7 +20,7 @@ public sealed class GeneralSettingsViewModelTest
 
 		viewModel.RecordDirectory = typed;
 
-		await TestWait.UntilAsync(() => config.RecordDirectory == saved, "the record directory is saved", cancellationToken);
+		await TestWait.UntilAsync(() => configManager.LoadedConfig.RecordDirectory == saved, "the record directory is saved", cancellationToken);
 
 		await Assert.That(viewModel.RecordDirectory).IsEqualTo(saved);
 	}

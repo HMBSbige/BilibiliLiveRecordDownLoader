@@ -8,9 +8,11 @@ public sealed class SettingsAppServiceTest
 	[Test]
 	public async Task EverySettingSurvivesTheRoundTripWithoutTouchingCookieAndRoomsAsync(CancellationToken cancellationToken)
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		config.Cookie = "SESSDATA=a";
-		config.Rooms = [new RoomConfig { RoomId = 1, IsRecordingEnabled = false }];
+		AppConfig config = AppConfig.CreateDefault() with
+		{
+			Cookie = "SESSDATA=a",
+			Rooms = [new RoomConfig { RoomId = 1, IsRecordingEnabled = false }]
+		};
 		IReadOnlyList<RoomConfig> rooms = config.Rooms;
 		AppSettingsDto original = config.ToSettingsDto();
 		AppSettingsDto changed = new()
@@ -49,7 +51,8 @@ public sealed class SettingsAppServiceTest
 			SaveRawDanmaku = true,
 			WriteChaptersOnConvert = true
 		};
-		SettingsAppService service = new(new FakeConfigManager(config));
+		FakeConfigManager configManager = new(config);
+		SettingsAppService service = new(configManager);
 
 		await service.UpdateAsync(_ => changed, cancellationToken);
 		AppSettingsDto saved = await service.GetAsync(cancellationToken);
@@ -58,8 +61,8 @@ public sealed class SettingsAppServiceTest
 		{
 			await Assert.That(SameProperties(original, changed)).IsEmpty();
 			await Assert.That(saved).IsEquivalentTo(changed);
-			await Assert.That(config.Cookie).IsEqualTo("SESSDATA=a");
-			await Assert.That(config.Rooms).IsEquivalentTo(rooms);
+			await Assert.That(configManager.LoadedConfig.Cookie).IsEqualTo("SESSDATA=a");
+			await Assert.That(configManager.LoadedConfig.Rooms).IsEquivalentTo(rooms);
 		}
 	}
 

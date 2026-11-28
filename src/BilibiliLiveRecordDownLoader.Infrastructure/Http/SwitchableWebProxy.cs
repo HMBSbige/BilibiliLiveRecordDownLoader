@@ -2,7 +2,7 @@ using System.Net;
 
 namespace BilibiliLiveRecordDownLoader.Infrastructure.Http;
 
-// 读的是配置管理器里共享的实例，运行中改了设置不用重建 HttpClient
+// 每次都读配置管理器的当前快照，运行中改了设置不用重建 HttpClient
 internal sealed class SwitchableWebProxy(IWebProxy systemProxy, IAppConfigManager configManager) : IWebProxy
 {
 	public ICredentials? Credentials

@@ -5,16 +5,14 @@ public sealed class ConfigDefaultsTest
 	[Test]
 	public async Task UndefinedEnumValuesFallBackToTheirDefaultsAsync()
 	{
-		AppConfig config = new()
+		AppConfig config = new AppConfig
 		{
 			Theme = (AppTheme)99,
 			RoomSortOrder = (RoomSortOrder)99,
 			StreamHostSelection = (StreamHostSelection)99,
 			SplitMode = (RecordingSplitMode)99,
 			GiftMode = (DanmakuGiftMode)99
-		};
-
-		config.ApplyDefaults();
+		}.Normalize();
 
 		await Assert.That((config.Theme, config.RoomSortOrder, config.StreamHostSelection, config.SplitMode, config.GiftMode)).IsEqualTo((AppTheme.FollowSystem, RoomSortOrder.Status, StreamHostSelection.FirstResponse, RecordingSplitMode.None, DanmakuGiftMode.None));
 	}
@@ -100,7 +98,7 @@ public sealed class ConfigDefaultsTest
 	[Test]
 	public async Task AppDefaultsFillMissingValuesAndDropInvalidRoomsAsync()
 	{
-		AppConfig config = new()
+		AppConfig config = new AppConfig
 		{
 			RecordDirectory = "  ",
 			CodecPriority = [StreamCodec.Hevc, StreamCodec.Hevc],
@@ -111,9 +109,7 @@ public sealed class ConfigDefaultsTest
 				new RoomConfig { RoomId = 2, Quality = StreamQuality.Smooth },
 				new RoomConfig { RoomId = 3 }
 			]
-		};
-
-		config.ApplyDefaults();
+		}.Normalize();
 
 		using (Assert.Multiple())
 		{
@@ -128,9 +124,7 @@ public sealed class ConfigDefaultsTest
 	public async Task AppDefaultsNormalizeCopiesOfTheRoomsAsync()
 	{
 		RoomConfig room = new() { RoomId = 1, StatusCheckInterval = TimeSpan.FromSeconds(1) };
-		AppConfig config = new() { Rooms = [room] };
-
-		config.ApplyDefaults();
+		AppConfig config = new AppConfig { Rooms = [room] }.Normalize();
 
 		await Assert.That((room.StatusCheckInterval, config.Rooms[0].StatusCheckInterval)).IsEqualTo((TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10)));
 	}
@@ -138,11 +132,8 @@ public sealed class ConfigDefaultsTest
 	[Test]
 	public async Task TextSettingsAreTrimmedAndBlankOnesClearedAsync()
 	{
-		AppConfig padded = new() { Language = " en ", RecordDirectory = " records ", FFmpegPath = " ffmpeg ", UserAgent = " ua ", Cookie = " SESSDATA=x " };
-		AppConfig blank = new() { Language = "", FFmpegPath = " ", UserAgent = "\t", Cookie = "  " };
-
-		padded.ApplyDefaults();
-		blank.ApplyDefaults();
+		AppConfig padded = new AppConfig { Language = " en ", RecordDirectory = " records ", FFmpegPath = " ffmpeg ", UserAgent = " ua ", Cookie = " SESSDATA=x " }.Normalize();
+		AppConfig blank = new AppConfig { Language = "", FFmpegPath = " ", UserAgent = "\t", Cookie = "  " }.Normalize();
 
 		using (Assert.Multiple())
 		{
@@ -154,14 +145,12 @@ public sealed class ConfigDefaultsTest
 	[Test]
 	public async Task SplitValuesAreClampedToTheirBoundsAsync()
 	{
-		AppConfig config = new()
+		AppConfig config = new AppConfig
 		{
 			SplitDuration = TimeSpan.FromSeconds(10),
 			SplitSizeMebibytes = 1,
 			Rooms = [new RoomConfig { RoomId = 1, SplitDuration = TimeSpan.FromDays(3), SplitSizeMebibytes = long.MaxValue }]
-		};
-
-		config.ApplyDefaults();
+		}.Normalize();
 
 		using (Assert.Multiple())
 		{
@@ -175,13 +164,11 @@ public sealed class ConfigDefaultsTest
 	[Test]
 	public async Task DanmakuOffsetsAreClampedToAMinuteEitherWayAsync()
 	{
-		AppConfig config = new()
+		AppConfig config = new AppConfig
 		{
 			DanmakuOffset = TimeSpan.FromMinutes(-5),
 			Rooms = [new RoomConfig { RoomId = 1, DanmakuOffset = TimeSpan.FromSeconds(90) }, new RoomConfig { RoomId = 2, DanmakuOffset = TimeSpan.FromSeconds(-1.5) }]
-		};
-
-		config.ApplyDefaults();
+		}.Normalize();
 
 		using (Assert.Multiple())
 		{
@@ -194,13 +181,11 @@ public sealed class ConfigDefaultsTest
 	[Test]
 	public async Task DanmakuOffsetsAreRoundedToWholeMillisecondsAsync()
 	{
-		AppConfig config = new()
+		AppConfig config = new AppConfig
 		{
 			DanmakuOffset = TimeSpan.FromTicks(536_689_999),
 			Rooms = [new RoomConfig { RoomId = 1, DanmakuOffset = TimeSpan.FromTicks(-536_689_999) }]
-		};
-
-		config.ApplyDefaults();
+		}.Normalize();
 
 		await Assert.That((config.DanmakuOffset, config.Rooms[0].DanmakuOffset)).IsEqualTo((TimeSpan.FromMilliseconds(53_669), TimeSpan.FromMilliseconds(-53_669)));
 	}

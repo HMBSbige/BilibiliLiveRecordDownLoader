@@ -8,9 +8,11 @@ public sealed class NotificationSettingsViewModelTest
 	[Test]
 	public async Task SwitchesAreRestoredFromAndSavedToTheConfigAsync(CancellationToken cancellationToken)
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		config.NotifyOnRecordingError = false;
-		config.NotifyOnTitleChange = true;
+		AppConfig config = AppConfig.CreateDefault() with
+		{
+			NotifyOnRecordingError = false,
+			NotifyOnTitleChange = true
+		};
 		FakeConfigManager configManager = new(config);
 		using NotificationSettingsViewModel viewModel = new(new SettingsAppService(configManager));
 
@@ -26,8 +28,8 @@ public sealed class NotificationSettingsViewModelTest
 			await Assert.That(recordingError).IsFalse();
 			await Assert.That(titleChange).IsTrue();
 			await Assert.That(updates).IsEqualTo(0);
-			await Assert.That(config.NotifyOnRecordingError).IsTrue();
-			await Assert.That(config.NotifyOnTitleChange).IsFalse();
+			await Assert.That(configManager.LoadedConfig.NotifyOnRecordingError).IsTrue();
+			await Assert.That(configManager.LoadedConfig.NotifyOnTitleChange).IsFalse();
 		}
 	}
 }

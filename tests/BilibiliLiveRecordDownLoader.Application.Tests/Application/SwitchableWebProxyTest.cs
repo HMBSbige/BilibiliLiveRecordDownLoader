@@ -16,9 +16,9 @@ public sealed class SwitchableWebProxyTest
 		SwitchableWebProxy proxy = new(systemProxy, configManager);
 		await configManager.GetAsync(cancellationToken);
 
-		await configManager.UpdateAsync(static config => config.UseSystemProxy = true, cancellationToken);
+		await configManager.UpdateAsync(static config => config with { UseSystemProxy = true }, cancellationToken);
 		(Uri? on, bool bypassedWhenOn) = (proxy.GetProxy(Destination), proxy.IsBypassed(Destination));
-		await configManager.UpdateAsync(static config => config.UseSystemProxy = false, cancellationToken);
+		await configManager.UpdateAsync(static config => config with { UseSystemProxy = false }, cancellationToken);
 
 		await Assert.That((on, bypassedWhenOn, proxy.GetProxy(Destination), proxy.IsBypassed(Destination))).IsEqualTo((systemProxy.Address, false, null, true));
 	}

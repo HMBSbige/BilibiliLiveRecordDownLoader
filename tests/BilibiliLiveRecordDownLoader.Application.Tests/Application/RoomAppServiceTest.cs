@@ -355,16 +355,15 @@ public sealed class RoomAppServiceTest
 	{
 		private readonly ServiceProvider _services;
 
-		private Harness(ServiceProvider services, AppConfig config, FakeConfigManager configManager, FakeBilibiliHandler handler)
+		private Harness(ServiceProvider services, FakeConfigManager configManager, FakeBilibiliHandler handler)
 		{
 			_services = services;
-			AppConfig = config;
 			Config = configManager;
 			Handler = handler;
 			Rooms = services.GetRequiredService<RoomAppService>();
 		}
 
-		public AppConfig AppConfig { get; }
+		public AppConfig AppConfig => Config.LoadedConfig;
 
 		public FakeConfigManager Config { get; }
 
@@ -385,8 +384,7 @@ public sealed class RoomAppServiceTest
 
 		public static async Task<Harness> CreateAsync(bool rejectBatch = false)
 		{
-			AppConfig config = AppConfig.CreateDefault();
-			config.Rooms = [new RoomConfig { RoomId = ExistingRoomId }];
+			AppConfig config = AppConfig.CreateDefault() with { Rooms = [new RoomConfig { RoomId = ExistingRoomId }] };
 			FakeConfigManager configManager = new(config);
 			FakeBilibiliHandler handler = new() { RejectBatch = rejectBatch };
 
@@ -402,7 +400,7 @@ public sealed class RoomAppServiceTest
 				.Services
 				.BuildServiceProvider();
 
-			Harness harness = new(services, config, configManager, handler);
+			Harness harness = new(services, configManager, handler);
 			await harness.Rooms.StartAsync();
 			await harness.WaitForStartupRefreshAsync();
 			return harness;

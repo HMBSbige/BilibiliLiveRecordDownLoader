@@ -8,15 +8,17 @@ public sealed class DanmakuSettingsViewModelTest
 	[Test]
 	public async Task SettingsAreRestoredFromAndSavedToTheConfigAsync(CancellationToken cancellationToken)
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		config.RecordSuperChats = false;
-		config.GiftMode = DanmakuGiftMode.Paid;
-		config.RecordGuards = false;
-		config.DanmakuOffset = TimeSpan.FromSeconds(1.5);
-		config.GenerateDanmakuSubtitle = false;
-		config.ShowPaidMessagesInSubtitle = false;
-		config.SaveRawDanmaku = true;
-		config.WriteChaptersOnConvert = true;
+		AppConfig config = AppConfig.CreateDefault() with
+		{
+			RecordSuperChats = false,
+			GiftMode = DanmakuGiftMode.Paid,
+			RecordGuards = false,
+			DanmakuOffset = TimeSpan.FromSeconds(1.5),
+			GenerateDanmakuSubtitle = false,
+			ShowPaidMessagesInSubtitle = false,
+			SaveRawDanmaku = true,
+			WriteChaptersOnConvert = true
+		};
 		FakeConfigManager configManager = new(config);
 		using DanmakuSettingsViewModel viewModel = new(new SettingsAppService(configManager));
 
@@ -34,14 +36,15 @@ public sealed class DanmakuSettingsViewModelTest
 		viewModel.WriteChaptersOnConvert = false;
 
 		await TestWait.UntilAsync(() => configManager.UpdateCount >= 8, "all eight changes are saved", cancellationToken);
+		AppConfig saved = configManager.LoadedConfig;
 
 		using (Assert.Multiple())
 		{
 			await Assert.That(restored).IsEqualTo((false, DanmakuGiftMode.Paid, false, 1.5m, false, false, true, true));
 			await Assert.That(updates).IsEqualTo(0);
-			await Assert.That((config.RecordSuperChats, config.GiftMode, config.RecordGuards)).IsEqualTo((true, DanmakuGiftMode.All, true));
-			await Assert.That(config.DanmakuOffset).IsEqualTo(TimeSpan.FromMilliseconds(-800));
-			await Assert.That((config.GenerateDanmakuSubtitle, config.ShowPaidMessagesInSubtitle, config.SaveRawDanmaku, config.WriteChaptersOnConvert)).IsEqualTo((true, true, false, false));
+			await Assert.That((saved.RecordSuperChats, saved.GiftMode, saved.RecordGuards)).IsEqualTo((true, DanmakuGiftMode.All, true));
+			await Assert.That(saved.DanmakuOffset).IsEqualTo(TimeSpan.FromMilliseconds(-800));
+			await Assert.That((saved.GenerateDanmakuSubtitle, saved.ShowPaidMessagesInSubtitle, saved.SaveRawDanmaku, saved.WriteChaptersOnConvert)).IsEqualTo((true, true, false, false));
 		}
 	}
 }

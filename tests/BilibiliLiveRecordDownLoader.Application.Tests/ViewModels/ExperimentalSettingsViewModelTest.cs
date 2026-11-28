@@ -8,9 +8,8 @@ public sealed class ExperimentalSettingsViewModelTest
 	[Test]
 	public async Task RemoveFillerDataIsRestoredFromAndSavedToTheConfigAsync(CancellationToken cancellationToken)
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		bool configured = !config.RemoveFillerData;
-		config.RemoveFillerData = configured;
+		bool configured = !AppConfig.CreateDefault().RemoveFillerData;
+		AppConfig config = AppConfig.CreateDefault() with { RemoveFillerData = configured };
 		FakeConfigManager configManager = new(config);
 		using ExperimentalSettingsViewModel viewModel = new(new SettingsAppService(configManager));
 
@@ -23,7 +22,7 @@ public sealed class ExperimentalSettingsViewModelTest
 		using (Assert.Multiple())
 		{
 			await Assert.That((restored, updates)).IsEqualTo((configured, 0));
-			await Assert.That(config.RemoveFillerData).IsEqualTo(!configured);
+			await Assert.That(configManager.LoadedConfig.RemoveFillerData).IsEqualTo(!configured);
 		}
 	}
 }

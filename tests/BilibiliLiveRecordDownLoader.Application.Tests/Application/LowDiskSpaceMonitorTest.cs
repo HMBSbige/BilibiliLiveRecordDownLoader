@@ -59,7 +59,7 @@ public sealed class LowDiskSpaceMonitorTest
 		using IDisposable watch = monitor.Watch();
 		await disk.WaitForCheckAsync(cancellationToken);
 
-		await configManager.UpdateAsync(static config => config.RecordDirectory = "another disk", cancellationToken);
+		await configManager.UpdateAsync(static config => config with { RecordDirectory = "another disk" }, cancellationToken);
 		time.Advance(LowDiskSpaceMonitor.CheckInterval);
 
 		await TestWait.UntilAsync(() => notifications.Shown.Count is 2, "the new record directory is alerted", cancellationToken);

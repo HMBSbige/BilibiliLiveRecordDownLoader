@@ -17,8 +17,7 @@ public sealed class BilibiliHttpClientsTest
 
 	private static ServiceProvider CreateServices(LoopbackServer server, string clientName)
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		config.Cookie = LoginCookie;
+		AppConfig config = AppConfig.CreateDefault() with { Cookie = LoginCookie };
 
 		ServiceCollection services = new();
 		services.AddSingleton<IAppConfigManager>(new FakeConfigManager(config));
@@ -64,9 +63,11 @@ public sealed class BilibiliHttpClientsTest
 	[Test]
 	public async Task RequestsUseTheLoadedConfigWithoutWaitingForTheConfigLockAsync(CancellationToken cancellationToken)
 	{
-		AppConfig loaded = AppConfig.CreateDefault();
-		loaded.UserAgent = "loaded-agent";
-		loaded.Cookie = LoginCookie;
+		AppConfig loaded = AppConfig.CreateDefault() with
+		{
+			UserAgent = "loaded-agent",
+			Cookie = LoginCookie
+		};
 		TaskCompletionSource<AppConfig> locked = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		CapturingHandler inner = new();
 		using HttpMessageInvoker invoker = CreateInvoker(new PendingConfigManager(loaded, locked.Task), inner);
@@ -85,8 +86,7 @@ public sealed class BilibiliHttpClientsTest
 	[Test]
 	public async Task RequestsWaitForTheConfigBeforeItIsLoadedAsync(CancellationToken cancellationToken)
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		config.Cookie = LoginCookie;
+		AppConfig config = AppConfig.CreateDefault() with { Cookie = LoginCookie };
 		TaskCompletionSource<AppConfig> loading = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		CapturingHandler inner = new();
 		using HttpMessageInvoker invoker = CreateInvoker(new PendingConfigManager(null, loading.Task), inner);
@@ -123,12 +123,12 @@ public sealed class BilibiliHttpClientsTest
 			return new ValueTask<AppConfig>(config.WaitAsync(cancellationToken));
 		}
 
-		public ValueTask UpdateAsync(Action<AppConfig> update, CancellationToken cancellationToken = default)
+		public ValueTask UpdateAsync(Func<AppConfig, AppConfig> update, CancellationToken cancellationToken = default)
 		{
 			throw new NotSupportedException();
 		}
 
-		public ValueTask UpdateAndSaveAsync(Action<AppConfig> update, CancellationToken cancellationToken = default)
+		public ValueTask UpdateAndSaveAsync(Func<AppConfig, AppConfig> update, CancellationToken cancellationToken = default)
 		{
 			throw new NotSupportedException();
 		}

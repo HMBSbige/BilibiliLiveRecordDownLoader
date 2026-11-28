@@ -674,11 +674,11 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 	private async Task<RecordingAttempt> RecordAttemptAsync(AppConfig config, RecordingProfile profile, LiveRecordingSession liveSession, CancellationToken cancellationToken)
 	{
-		SplitControl split = SetSplitControl(new SplitControl(() => RecordingSplitPolicy.Create(config, Settings), () => config.RemoveFillerData));
+		SplitControl split = SetSplitControl(new SplitControl(() => RecordingSplitPolicy.Create(GetLatestConfig(config), Settings), () => GetLatestConfig(config).RemoveFillerData));
 
 		try
 		{
-			return await services.Recorder.RecordAsync(RoomId, profile, liveSession, this, split, () => config.IncludeTitleInFileName ? Title : null, cancellationToken);
+			return await services.Recorder.RecordAsync(RoomId, profile, liveSession, this, split, () => GetLatestConfig(config).IncludeTitleInFileName ? Title : null, cancellationToken);
 		}
 		finally
 		{
@@ -791,7 +791,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 	private void ReportStall(RecordingFaultTracker faults, AppConfig config)
 	{
-		if (faults.TryReportStall() && config.NotifyOnRecordingError)
+		if (faults.TryReportStall() && GetLatestConfig(config).NotifyOnRecordingError)
 		{
 			services.Notifications.Show(AppLanguage.Current.RecordingStalled.ToString(StreamerName), AppLanguage.Current.RecordingStalledMessage, AppNotificationType.Error);
 		}
@@ -799,10 +799,16 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 	private void ReportWriteFailure(RecordingFaultTracker faults, AppConfig config, RecordingWriteException exception)
 	{
-		if (faults.TryReportWriteFailure() && config.NotifyOnRecordingError)
+		if (faults.TryReportWriteFailure() && GetLatestConfig(config).NotifyOnRecordingError)
 		{
 			services.Notifications.Show(AppLanguage.Current.RecordingWriteFailed.ToString(StreamerName), exception.DisplayText, AppNotificationType.Error);
 		}
+	}
+
+	// 一次录制可能持续几个小时，期间改的设置要立即生效，不能一直用这一次开始时取到的快照
+	private AppConfig GetLatestConfig(AppConfig fallback)
+	{
+		return services.ConfigManager.LoadedConfig ?? fallback;
 	}
 
 	private async Task WaitAfterFailureAsync(Exception exception, TimeSpan delay, CancellationToken cancellationToken)

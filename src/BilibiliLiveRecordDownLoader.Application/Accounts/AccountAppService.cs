@@ -19,16 +19,7 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 
 	public async Task SetCookieAsync(string? cookie, CancellationToken cancellationToken = default)
 	{
-		await configManager.UpdateAsync(config =>
-		{
-			if (!accountApi.IsSameSession(config.Cookie, cookie))
-			{
-				config.RefreshToken = null;
-				config.CookieExpiresAt = null;
-			}
-
-			config.Cookie = cookie;
-		}, cancellationToken);
+		await configManager.UpdateAsync(config => accountApi.IsSameSession(config.Cookie, cookie) ? config with { Cookie = cookie } : config with { Cookie = cookie, RefreshToken = null, CookieExpiresAt = null }, cancellationToken);
 	}
 
 	public async Task<AccountStatus?> GetStatusAsync(CancellationToken cancellationToken = default)
@@ -97,12 +88,7 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 
 		if (result is QrCodeLoginResult.Succeeded { Credentials: var credentials })
 		{
-			await configManager.UpdateAsync(config =>
-			{
-				config.Cookie = credentials.Cookie;
-				config.RefreshToken = credentials.RefreshToken;
-				config.CookieExpiresAt = credentials.ExpiresAt;
-			}, cancellationToken);
+			await configManager.UpdateAsync(config => config with { Cookie = credentials.Cookie, RefreshToken = credentials.RefreshToken, CookieExpiresAt = credentials.ExpiresAt }, cancellationToken);
 		}
 
 		return result switch
@@ -136,12 +122,7 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 				}
 			}
 
-			await configManager.UpdateAsync(static current =>
-			{
-				current.Cookie = null;
-				current.RefreshToken = null;
-				current.CookieExpiresAt = null;
-			}, cancellationToken);
+			await configManager.UpdateAsync(static current => current with { Cookie = null, RefreshToken = null, CookieExpiresAt = null }, cancellationToken);
 		}
 		finally
 		{
@@ -183,9 +164,11 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 				// 期间重新登录得到的新 refresh_token 不能清，失效的也不是当前会话
 				if (current.RefreshToken == refreshToken)
 				{
-					current.RefreshToken = null;
 					isDiscarded = true;
+					return current with { RefreshToken = null };
 				}
+
+				return current;
 			}, cancellationToken);
 
 			if (!isDiscarded)
@@ -212,11 +195,11 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 				// 续期期间重新登录或换了 SESSDATA 时 refresh_token 已经变了，不能覆盖
 				if (current.RefreshToken == refreshToken)
 				{
-					current.Cookie = accountApi.MergeCookie(current.Cookie, renewed.Cookie);
-					current.RefreshToken = renewed.RefreshToken;
-					current.CookieExpiresAt = renewed.ExpiresAt;
-					renewedCookie = current.Cookie;
+					renewedCookie = accountApi.MergeCookie(current.Cookie, renewed.Cookie);
+					return current with { Cookie = renewedCookie, RefreshToken = renewed.RefreshToken, CookieExpiresAt = renewed.ExpiresAt };
 				}
+
+				return current;
 			}, CancellationToken.None);
 		}
 		catch (Exception exception)

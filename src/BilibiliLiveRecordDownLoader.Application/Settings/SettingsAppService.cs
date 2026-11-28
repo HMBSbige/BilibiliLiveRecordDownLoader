@@ -11,6 +11,6 @@ internal sealed class SettingsAppService(IAppConfigManager configManager) : ISet
 
 	public Task UpdateAsync(Func<AppSettingsDto, AppSettingsDto> update, CancellationToken cancellationToken = default)
 	{
-		return configManager.UpdateAsync(config => config.Apply(update(config.ToSettingsDto())), cancellationToken).AsTask();
+		return configManager.UpdateAsync(config => config.With(update(config.ToSettingsDto())), cancellationToken).AsTask();
 	}
 }

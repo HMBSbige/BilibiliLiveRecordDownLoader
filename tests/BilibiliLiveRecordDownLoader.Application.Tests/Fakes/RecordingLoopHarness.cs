@@ -47,15 +47,13 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 
 	/// <param name="streams">其中的 $SIGN 换成第几次请求候选流</param>
 	/// <param name="configure">在交给房间之前设置配置的初始值；之后要改配置用 <see cref="UpdateConfigAsync"/></param>
-	public RecordingLoopHarness(CancellationToken cancellationToken, Func<string, Stream>? createFile = null, bool isNotificationEnabled = false, IRecordingRemuxQueue? remuxes = null, string streams = DefaultStreams, Func<HttpRequestMessage, HttpResponseMessage>? respondStream = null, Action<AppConfig>? configure = null)
+	public RecordingLoopHarness(CancellationToken cancellationToken, Func<string, Stream>? createFile = null, bool isNotificationEnabled = false, IRecordingRemuxQueue? remuxes = null, string streams = DefaultStreams, Func<HttpRequestMessage, HttpResponseMessage>? respondStream = null, Func<AppConfig, AppConfig>? configure = null)
 	{
 		_lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		Streams = streams;
 		_respondStream = respondStream;
-		AppConfig config = AppConfig.CreateDefault();
-		config.RecordDirectory = _directory.Root;
-		configure?.Invoke(config);
-		_configManager = new FakeConfigManager(config);
+		AppConfig config = AppConfig.CreateDefault() with { RecordDirectory = _directory.Root };
+		_configManager = new FakeConfigManager(configure is null ? config : configure(config));
 
 		BilibiliLivePlatform platform = new(new BilibiliApiClient(new HttpClient(new Handler(RespondApiAsync)), Time));
 		RecordingFileSystem fileSystem = new();
@@ -139,14 +137,14 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 
 	public ConcurrentQueue<Uri> StreamRequests { get; } = new();
 
-	// 房间拿着配置管理器读配置，改配置要经过它，不能直接改读到的实例
-	public ValueTask UpdateConfigAsync(Action<AppConfig> update)
+	// 房间每次都从配置管理器读当前快照，改配置要经过它
+	public ValueTask UpdateConfigAsync(Func<AppConfig, AppConfig> update)
 	{
 		return _configManager.UpdateAsync(update, _lifetime.Token);
 	}
 
 	// 给不能等待的同步回调用；假的配置管理器同步完成更新，不会阻塞
-	public void UpdateConfig(Action<AppConfig> update)
+	public void UpdateConfig(Func<AppConfig, AppConfig> update)
 	{
 		UpdateConfigAsync(update).AsTask().GetAwaiter().GetResult();
 	}
@@ -174,12 +172,12 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 
 	public static RecordingLoopHarness CreateSplitting(IRecordingRemuxQueue remuxes, CancellationToken cancellationToken, Func<string, Stream>? createFile = null)
 	{
-		RecordingLoopHarness loop = new(cancellationToken, createFile, remuxes: remuxes, configure: static config =>
+		RecordingLoopHarness loop = new(cancellationToken, createFile, remuxes: remuxes, configure: static config => config with
 		{
-			config.SplitMode = RecordingSplitMode.Duration;
-			config.SplitDuration = TimeSpan.FromMinutes(1);
-			config.ConvertToMp4 = true;
-			config.IncludeTitleInFileName = false;
+			SplitMode = RecordingSplitMode.Duration,
+			SplitDuration = TimeSpan.FromMinutes(1),
+			ConvertToMp4 = true,
+			IncludeTitleInFileName = false
 		});
 		loop.Time.SetUtcNow(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
 		loop.Time.SetLocalTimeZone(TimeZoneInfo.Utc);

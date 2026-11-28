@@ -28,8 +28,7 @@ public sealed class AppConfigJsonTest
 	[Test]
 	public async Task DefaultConfigMatchesTheSnapshotAsync()
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		config.RecordDirectory = "records";
+		AppConfig config = AppConfig.CreateDefault() with { RecordDirectory = "records" };
 
 		await AssertSnapshotAsync
 		(
@@ -75,16 +74,18 @@ public sealed class AppConfigJsonTest
 	[Test]
 	public async Task EveryEnumSettingIsWrittenByNameAsync()
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		config.RecordDirectory = "records";
-		config.Theme = AppTheme.Light;
-		config.RoomSortOrder = RoomSortOrder.Custom;
-		config.CodecPriority = [StreamCodec.Av1, StreamCodec.Hevc];
-		config.FormatPriority = [StreamFormat.Flv, StreamFormat.Ts];
-		config.StreamHostSelection = StreamHostSelection.FastestResponse;
-		config.SplitMode = RecordingSplitMode.Size;
-		config.GiftMode = DanmakuGiftMode.Paid;
-		config.Rooms = [new RoomConfig { RoomId = 732, Quality = StreamQuality.OriginalTrueColor, CodecPriority = [StreamCodec.Hevc], FormatPriority = [StreamFormat.Fmp4], SplitMode = RecordingSplitMode.Duration }];
+		AppConfig config = AppConfig.CreateDefault() with
+		{
+			RecordDirectory = "records",
+			Theme = AppTheme.Light,
+			RoomSortOrder = RoomSortOrder.Custom,
+			CodecPriority = [StreamCodec.Av1, StreamCodec.Hevc],
+			FormatPriority = [StreamFormat.Flv, StreamFormat.Ts],
+			StreamHostSelection = StreamHostSelection.FastestResponse,
+			SplitMode = RecordingSplitMode.Size,
+			GiftMode = DanmakuGiftMode.Paid,
+			Rooms = [new RoomConfig { RoomId = 732, Quality = StreamQuality.OriginalTrueColor, CodecPriority = [StreamCodec.Hevc], FormatPriority = [StreamFormat.Fmp4], SplitMode = RecordingSplitMode.Duration }]
+		};
 
 		await AssertSnapshotAsync
 		(

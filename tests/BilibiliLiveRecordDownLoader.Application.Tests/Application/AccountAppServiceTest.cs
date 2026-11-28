@@ -82,12 +82,12 @@ public sealed class AccountAppServiceTest
 			response.Headers.TryAddWithoutValidation("Set-Cookie", "SESSDATA=s; Path=/; Domain=bilibili.com; Expires=Tue, 18 May 2027 10:00:00 GMT; HttpOnly");
 			return response;
 		}));
-		AppConfig config = AppConfig.CreateDefault();
-		FakeConfigManager configManager = new(config);
+		FakeConfigManager configManager = new();
 		FakeTimeProvider time = new(Now);
 		AccountAppService accounts = Create(httpClient, configManager, time);
 
 		List<QrCodeLoginState> states = await WatchAsync(accounts, time, cancellationToken);
+		AppConfig config = configManager.LoadedConfig;
 
 		await Assert.That((states.Single(), config.Cookie, config.RefreshToken, config.CookieExpiresAt, configManager.UpdateCount)).IsEqualTo((QrCodeLoginState.Succeeded, "SESSDATA=s", "r", RenewedExpiry, 1));
 	}
@@ -97,8 +97,7 @@ public sealed class AccountAppServiceTest
 	[Arguments(-111)]
 	public async Task RenewedCookieIsConfirmedOnlyAfterItIsSavedAsync(int confirmCode, CancellationToken cancellationToken)
 	{
-		AppConfig config = ScannedLogin(Now.AddDays(100));
-		FakeConfigManager configManager = new(config);
+		FakeConfigManager configManager = new(ScannedLogin(Now.AddDays(100)));
 		int savesBeforeConfirm = -1;
 		FakeBilibiliHandler handler = new(path =>
 		{
@@ -113,6 +112,7 @@ public sealed class AccountAppServiceTest
 		using HttpClient httpClient = new(handler);
 
 		CookieRenewal renewal = await Create(httpClient, configManager).RenewCookieAsync(cancellationToken);
+		AppConfig config = configManager.LoadedConfig;
 
 		using (Assert.Multiple())
 		{
@@ -143,10 +143,11 @@ public sealed class AccountAppServiceTest
 	[MethodDataSource(nameof(RenewalFailures))]
 	public async Task OnlyRejectedLoginsDiscardTheRefreshTokenAsync(string failingPath, Func<HttpResponseMessage> failure, CookieRenewal expected, CancellationToken cancellationToken)
 	{
-		AppConfig config = ScannedLogin(Now.AddDays(100));
+		FakeConfigManager configManager = new(ScannedLogin(Now.AddDays(100)));
 		using HttpClient httpClient = new(new FakeBilibiliHandler(path => path == failingPath ? failure() : Respond(path)));
 
-		CookieRenewal renewal = await Create(httpClient, new FakeConfigManager(config)).RenewCookieAsync(cancellationToken);
+		CookieRenewal renewal = await Create(httpClient, configManager).RenewCookieAsync(cancellationToken);
+		AppConfig config = configManager.LoadedConfig;
 
 		await Assert.That((renewal, config.RefreshToken, config.Cookie)).IsEqualTo((expected, expected is CookieRenewal.LoginExpired ? null : "oldtoken", Cookie));
 	}
@@ -156,8 +157,7 @@ public sealed class AccountAppServiceTest
 	[Arguments(true)]
 	public async Task LoginChangedDuringRenewalIsLeftAloneAsync(bool isRejected, CancellationToken cancellationToken)
 	{
-		AppConfig config = ScannedLogin(Now.AddDays(100));
-		FakeConfigManager configManager = new(config);
+		FakeConfigManager configManager = new(ScannedLogin(Now.AddDays(100)));
 		FakeBilibiliHandler handler = new(async path =>
 		{
 			if (path is not CookieInfoPath)
@@ -166,12 +166,13 @@ public sealed class AccountAppServiceTest
 			}
 
 			// 续期期间重新扫码登录
-			await configManager.UpdateAsync(static current => current.RefreshToken = "rescanned", cancellationToken);
+			await configManager.UpdateAsync(static current => current with { RefreshToken = "rescanned" }, cancellationToken);
 			return isRejected ? Json("""{"code":-101,"message":"账号未登录"}""") : CookieInfo(refresh: true);
 		});
 		using HttpClient httpClient = new(handler);
 
 		CookieRenewal renewal = await Create(httpClient, configManager).RenewCookieAsync(cancellationToken);
+		AppConfig config = configManager.LoadedConfig;
 
 		using (Assert.Multiple())
 		{
@@ -183,7 +184,7 @@ public sealed class AccountAppServiceTest
 	[Test]
 	public async Task LogoutDuringRenewalLogsOutTheRenewedSessionAsync(CancellationToken cancellationToken)
 	{
-		AppConfig config = ScannedLogin(Now.AddDays(100));
+		FakeConfigManager configManager = new(ScannedLogin(Now.AddDays(100)));
 		TaskCompletionSource refreshSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		TaskCompletionSource refreshReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		FakeBilibiliHandler handler = new(async path =>
@@ -197,13 +198,14 @@ public sealed class AccountAppServiceTest
 			return Respond(path);
 		});
 		using HttpClient httpClient = new(handler);
-		AccountAppService accounts = Create(httpClient, new FakeConfigManager(config));
+		AccountAppService accounts = Create(httpClient, configManager);
 
 		Task renewal = accounts.RenewCookieAsync(cancellationToken);
 		await refreshSent.Task;
 		Task logout = accounts.LogoutAsync(cancellationToken);
 		refreshReleased.SetResult();
 		await Task.WhenAll(renewal, logout);
+		AppConfig config = configManager.LoadedConfig;
 
 		using (Assert.Multiple())
 		{
@@ -230,9 +232,11 @@ public sealed class AccountAppServiceTest
 	[Arguments(true, null)]
 	public async Task NoRequestIsSentWhenRenewalIsOffOrTheCookieWasNotScannedAsync(bool autoRenew, string? refreshToken, CancellationToken cancellationToken)
 	{
-		AppConfig config = ScannedLogin(Now.AddDays(3));
-		config.AutoRenewCookie = autoRenew;
-		config.RefreshToken = refreshToken;
+		AppConfig config = ScannedLogin(Now.AddDays(3)) with
+		{
+			AutoRenewCookie = autoRenew,
+			RefreshToken = refreshToken
+		};
 		FakeBilibiliHandler handler = new(Respond);
 		using HttpClient httpClient = new(handler);
 
@@ -246,10 +250,11 @@ public sealed class AccountAppServiceTest
 	[Arguments("buvid3=B; SESSDATA=other; bili_jct=oldcsrf; DedeUserID=1", false)]
 	public async Task EditedCookieKeepsTheRefreshTokenOnlyForTheSameSessionAsync(string cookie, bool isKept, CancellationToken cancellationToken)
 	{
-		AppConfig config = ScannedLogin(Now.AddDays(100));
+		FakeConfigManager configManager = new(ScannedLogin(Now.AddDays(100)));
 		using HttpClient httpClient = new(new FakeBilibiliHandler(Respond));
 
-		await Create(httpClient, new FakeConfigManager(config)).SetCookieAsync(cookie, cancellationToken);
+		await Create(httpClient, configManager).SetCookieAsync(cookie, cancellationToken);
+		AppConfig config = configManager.LoadedConfig;
 
 		await Assert.That((config.Cookie, config.RefreshToken, config.CookieExpiresAt)).IsEqualTo((cookie, isKept ? "oldtoken" : null, isKept ? Now.AddDays(100) : null));
 	}
@@ -259,13 +264,13 @@ public sealed class AccountAppServiceTest
 	[Arguments(null, false)]
 	public async Task LogoutAlwaysClearsTheLoginButOnlyLogsOutScannedSessionsOnTheServerAsync(string? refreshToken, bool isLoggedOutOnServer, CancellationToken cancellationToken)
 	{
-		AppConfig config = ScannedLogin(Now.AddDays(100));
-		config.RefreshToken = refreshToken;
+		FakeConfigManager configManager = new(ScannedLogin(Now.AddDays(100)) with { RefreshToken = refreshToken });
 		// Cookie 已经失效时退出接口返回登录页
 		FakeBilibiliHandler handler = new(static _ => Html("<!DOCTYPE html><html><body>登录</body></html>"));
 		using HttpClient httpClient = new(handler);
 
-		await Create(httpClient, new FakeConfigManager(config)).LogoutAsync(cancellationToken);
+		await Create(httpClient, configManager).LogoutAsync(cancellationToken);
+		AppConfig config = configManager.LoadedConfig;
 
 		using (Assert.Multiple())
 		{
@@ -328,11 +333,12 @@ public sealed class AccountAppServiceTest
 
 	private static AppConfig ScannedLogin(DateTimeOffset expiresAt)
 	{
-		AppConfig config = AppConfig.CreateDefault();
-		config.Cookie = Cookie;
-		config.RefreshToken = "oldtoken";
-		config.CookieExpiresAt = expiresAt;
-		return config;
+		return AppConfig.CreateDefault() with
+		{
+			Cookie = Cookie,
+			RefreshToken = "oldtoken",
+			CookieExpiresAt = expiresAt
+		};
 	}
 
 	private static HttpResponseMessage Respond(string path)

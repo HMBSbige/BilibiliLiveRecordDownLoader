@@ -1,113 +1,115 @@
 namespace BilibiliLiveRecordDownLoader.Domain.Configuration;
 
+// 配置管理器发布的快照由读取方不加锁地共用，所以不可变，规范化也返回新实例
 public sealed record AppConfig
 {
-	public string? Language { get; set; }
+	public string? Language { get; init; }
 
-	public AppTheme Theme { get; set; }
+	public AppTheme Theme { get; init; }
 
-	public bool AutoCheckUpdate { get; set; } = true;
+	public bool AutoCheckUpdate { get; init; } = true;
 
-	public bool IncludePreRelease { get; set; }
+	public bool IncludePreRelease { get; init; }
 
-	public double WindowWidth { get; set; } = 1280;
+	public double WindowWidth { get; init; } = 1280;
 
-	public double WindowHeight { get; set; } = 720;
+	public double WindowHeight { get; init; } = 720;
 
-	public RoomSortOrder RoomSortOrder { get; set; }
+	public RoomSortOrder RoomSortOrder { get; init; }
 
-	public string RecordDirectory { get; set; } = string.Empty;
+	public string RecordDirectory { get; init; } = string.Empty;
 
-	public string? FFmpegPath { get; set; }
+	public string? FFmpegPath { get; init; }
 
-	public string? UserAgent { get; set; }
+	public string? UserAgent { get; init; }
 
-	public string? Cookie { get; set; }
+	public string? Cookie { get; init; }
 
 	// 只有扫码登录才有，续期 Cookie 要用
-	public string? RefreshToken { get; set; }
+	public string? RefreshToken { get; init; }
 
 	// 扫码登录或续期时 SESSDATA 的过期时间
-	public DateTimeOffset? CookieExpiresAt { get; set; }
+	public DateTimeOffset? CookieExpiresAt { get; init; }
 
-	public bool AutoRenewCookie { get; set; } = true;
+	public bool AutoRenewCookie { get; init; } = true;
 
-	public bool UseSystemProxy { get; set; }
+	public bool UseSystemProxy { get; init; }
 
-	public IReadOnlyList<StreamCodec> CodecPriority { get; set; } = [];
+	public IReadOnlyList<StreamCodec> CodecPriority { get; init; } = [];
 
-	public IReadOnlyList<StreamFormat> FormatPriority { get; set; } = [];
+	public IReadOnlyList<StreamFormat> FormatPriority { get; init; } = [];
 
-	public StreamHostSelection StreamHostSelection { get; set; }
+	public StreamHostSelection StreamHostSelection { get; init; }
 
-	public bool ConvertToMp4 { get; set; }
+	public bool ConvertToMp4 { get; init; }
 
-	public bool DeleteAfterConvert { get; set; }
+	public bool DeleteAfterConvert { get; init; }
 
-	public RecordingSplitMode SplitMode { get; set; }
+	public RecordingSplitMode SplitMode { get; init; }
 
-	public TimeSpan SplitDuration { get; set; } = RecordingSplitDefaults.Duration;
+	public TimeSpan SplitDuration { get; init; } = RecordingSplitDefaults.Duration;
 
-	public long SplitSizeMebibytes { get; set; } = RecordingSplitDefaults.SizeMebibytes;
+	public long SplitSizeMebibytes { get; init; } = RecordingSplitDefaults.SizeMebibytes;
 
-	public bool SplitOnTitleChange { get; set; }
+	public bool SplitOnTitleChange { get; init; }
 
-	public bool IncludeTitleInFileName { get; set; } = true;
+	public bool IncludeTitleInFileName { get; init; } = true;
 
-	public bool NotifyOnRecordingError { get; set; } = true;
+	public bool NotifyOnRecordingError { get; init; } = true;
 
-	public bool NotifyOnTitleChange { get; set; }
+	public bool NotifyOnTitleChange { get; init; }
 
-	public bool RemoveFillerData { get; set; }
+	public bool RemoveFillerData { get; init; }
 
-	public bool RecordSuperChats { get; set; } = true;
+	public bool RecordSuperChats { get; init; } = true;
 
-	public DanmakuGiftMode GiftMode { get; set; }
+	public DanmakuGiftMode GiftMode { get; init; }
 
-	public bool RecordGuards { get; set; } = true;
+	public bool RecordGuards { get; init; } = true;
 
 	// 正数让弹幕更晚出现
-	public TimeSpan DanmakuOffset { get; set; }
+	public TimeSpan DanmakuOffset { get; init; }
 
-	public bool GenerateDanmakuSubtitle { get; set; } = true;
+	public bool GenerateDanmakuSubtitle { get; init; } = true;
 
-	public bool ShowPaidMessagesInSubtitle { get; set; } = true;
+	public bool ShowPaidMessagesInSubtitle { get; init; } = true;
 
-	public bool SaveRawDanmaku { get; set; }
+	public bool SaveRawDanmaku { get; init; }
 
-	public bool WriteChaptersOnConvert { get; set; }
+	public bool WriteChaptersOnConvert { get; init; }
 
-	public IReadOnlyList<RoomConfig> Rooms { get; set; } = [];
+	public IReadOnlyList<RoomConfig> Rooms { get; init; } = [];
 
 	public static AppConfig CreateDefault()
 	{
-		AppConfig config = new();
-		config.ApplyDefaults();
-		return config;
+		return new AppConfig().Normalize();
 	}
 
-	public void ApplyDefaults()
+	public AppConfig Normalize()
 	{
-		Language = ConfigValues.NormalizeText(Language);
-		RecordDirectory = ConfigValues.NormalizeRecordDirectory(RecordDirectory);
-		FFmpegPath = ConfigValues.NormalizeText(FFmpegPath);
-		UserAgent = ConfigValues.NormalizeText(UserAgent);
-		Cookie = ConfigValues.NormalizeText(Cookie);
-		RefreshToken = ConfigValues.NormalizeText(RefreshToken);
-		// 枚举在配置里也能写成数字；按值分支的地方不认识未定义的值
-		Theme = DefinedOrDefault(Theme);
-		RoomSortOrder = DefinedOrDefault(RoomSortOrder);
-		StreamHostSelection = DefinedOrDefault(StreamHostSelection);
-		SplitMode = DefinedOrDefault(SplitMode);
-		GiftMode = DefinedOrDefault(GiftMode);
-		CodecPriority = StreamPriority.Normalize(CodecPriority, StreamPriority.DefaultCodecs);
-		FormatPriority = StreamPriority.Normalize(FormatPriority, StreamPriority.DefaultFormats);
-		SplitDuration = ConfigValues.ClampSplitDuration(SplitDuration);
-		SplitSizeMebibytes = ConfigValues.ClampSplitSize(SplitSizeMebibytes);
-		DanmakuOffset = ConfigValues.ClampDanmakuOffset(DanmakuOffset);
-		// 手改的配置里 Rooms 或其中的元素可能是 null
-		// ReSharper disable once NullCoalescingConditionIsAlwaysNotNullAccordingToAPIContract
-		Rooms = [.. (Rooms ?? []).Where(static room => room is { RoomId: > 0 }).DistinctBy(static room => room.RoomId).Select(static room => room.Normalize())];
+		return this with
+		{
+			Language = ConfigValues.NormalizeText(Language),
+			RecordDirectory = ConfigValues.NormalizeRecordDirectory(RecordDirectory),
+			FFmpegPath = ConfigValues.NormalizeText(FFmpegPath),
+			UserAgent = ConfigValues.NormalizeText(UserAgent),
+			Cookie = ConfigValues.NormalizeText(Cookie),
+			RefreshToken = ConfigValues.NormalizeText(RefreshToken),
+			// 枚举在配置里也能写成数字；按值分支的地方不认识未定义的值
+			Theme = DefinedOrDefault(Theme),
+			RoomSortOrder = DefinedOrDefault(RoomSortOrder),
+			StreamHostSelection = DefinedOrDefault(StreamHostSelection),
+			SplitMode = DefinedOrDefault(SplitMode),
+			GiftMode = DefinedOrDefault(GiftMode),
+			CodecPriority = StreamPriority.Normalize(CodecPriority, StreamPriority.DefaultCodecs),
+			FormatPriority = StreamPriority.Normalize(FormatPriority, StreamPriority.DefaultFormats),
+			SplitDuration = ConfigValues.ClampSplitDuration(SplitDuration),
+			SplitSizeMebibytes = ConfigValues.ClampSplitSize(SplitSizeMebibytes),
+			DanmakuOffset = ConfigValues.ClampDanmakuOffset(DanmakuOffset),
+			// 手改的配置里 Rooms 或其中的元素可能是 null
+			// ReSharper disable once NullCoalescingConditionIsAlwaysNotNullAccordingToAPIContract
+			Rooms = [.. (Rooms ?? []).Where(static room => room is { RoomId: > 0 }).DistinctBy(static room => room.RoomId).Select(static room => room.Normalize())]
+		};
 	}
 
 	private static T DefinedOrDefault<T>(T value) where T : struct, Enum

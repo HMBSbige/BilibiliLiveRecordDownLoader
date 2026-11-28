@@ -1,29 +1,14 @@
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Text.Encodings.Web;
-using System.Text.Json.Serialization.Metadata;
 
 namespace BilibiliLiveRecordDownLoader.Infrastructure.Configuration;
 
 internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions> storageOptions, TimeProvider timeProvider, ILogger<AppConfigManager> logger) : IAppConfigManager, IDisposable, IAsyncDisposable
 {
-	private const int ReadAttempts = 3;
 	private const int SaveAttempts = 3;
-	private const UnixFileMode PrivateFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-	private const UnixFileMode PrivateDirectoryMode = PrivateFileMode | UnixFileMode.UserExecute;
 
-	private static readonly TimeSpan ReadRetryDelay = TimeSpan.FromMilliseconds(200);
 	private static readonly TimeSpan SaveRetryDelay = TimeSpan.FromSeconds(1);
 
-	// 逐项清理用的 JsonObject 遇到重复的键会抛 ArgumentException，解析时就拒绝
-	private static readonly JsonDocumentOptions DocumentOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true, AllowDuplicateProperties = false };
-	private static readonly JsonObject DefaultNode = SerializeToJsonObject(AppConfig.CreateDefault(), AppConfigJsonContext.Default.AppConfig);
-	private static readonly JsonObject DefaultRoomNode = SerializeToJsonObject(new RoomConfig(), AppConfigJsonContext.Default.RoomConfig);
-
-	// 配置允许手改，非 ASCII 字符原样写出；文件不会嵌进网页，不需要 HTML 转义
-	private static readonly JsonWriterOptions WriterOptions = new() { Indented = true, IndentCharacter = '\t', IndentSize = 1, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-
-	private readonly string _configPath = storageOptions.Value.FilePath;
+	private readonly AppConfigFile _file = new(storageOptions.Value.FilePath, timeProvider, logger);
 	private readonly string? _legacyPath = storageOptions.Value.LegacyFilePath;
 	private readonly TimeSpan _saveDelay = storageOptions.Value.SaveDelay;
 	[SuppressMessage("Usage", "CA2213", Justification = "没有需要释放的等待句柄，释放后再次 Dispose 时 Wait 会抛异常")]
@@ -35,16 +20,12 @@ internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions>
 	private bool _isReadOnly;
 	private bool _isCorruptFileInPlace;
 	private bool _disposed;
-	// LoadedConfig 不加锁读
+	// LoadedConfig 不加锁读：volatile 保证读到新快照的线程也看得到发布之前对它的全部写入
 	private volatile AppConfig? _config;
 
 	public bool IsLegacyConfigImported { get; private set; }
 
 	public AppConfig? LoadedConfig => _config;
-
-	private string BackupPath => _configPath + ".bak";
-
-	private string TempPath => _configPath + ".tmp";
 
 	public async ValueTask<AppConfig> GetAsync(CancellationToken cancellationToken = default)
 	{
@@ -60,7 +41,7 @@ internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions>
 		}
 	}
 
-	public async ValueTask UpdateAsync(Action<AppConfig> update, CancellationToken cancellationToken = default)
+	public async ValueTask UpdateAsync(Func<AppConfig, AppConfig> update, CancellationToken cancellationToken = default)
 	{
 		await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
 
@@ -75,7 +56,7 @@ internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions>
 		}
 	}
 
-	public async ValueTask UpdateAndSaveAsync(Action<AppConfig> update, CancellationToken cancellationToken = default)
+	public async ValueTask UpdateAndSaveAsync(Func<AppConfig, AppConfig> update, CancellationToken cancellationToken = default)
 	{
 		await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
 
@@ -86,7 +67,7 @@ internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions>
 			// 读不到的配置不会写回，不能当作已经存下
 			if (_isReadOnly)
 			{
-				throw new IOException($"Config file {_configPath} cannot be read, changes will not be saved.");
+				throw new IOException($"Config file {_file.ConfigPath} cannot be read, changes will not be saved.");
 			}
 
 			try
@@ -173,16 +154,15 @@ internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions>
 		}
 		catch (Exception exception)
 		{
-			LogSaveFailed(logger, exception, _configPath);
+			AppConfigFile.LogSaveFailed(logger, exception, _file.ConfigPath);
 		}
 	}
 
-	private async ValueTask UpdateCoreAsync(Action<AppConfig> update, CancellationToken cancellationToken)
+	private async ValueTask UpdateCoreAsync(Func<AppConfig, AppConfig> update, CancellationToken cancellationToken)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
-		AppConfig config = await GetOrLoadCoreAsync(cancellationToken).ConfigureAwait(false);
-		update(config);
-		config.ApplyDefaults();
+		AppConfig current = await GetOrLoadCoreAsync(cancellationToken).ConfigureAwait(false);
+		_config = update(current).Normalize();
 		_isDirty = true;
 	}
 
@@ -209,28 +189,28 @@ internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions>
 		try
 		{
 			// 丢掉了读不出的值时马上写回清理后的内容
-			if (await ReadWithRetryAsync(_configPath, cancellationToken).ConfigureAwait(false) is { } read)
+			if (await _file.ReadWithRetryAsync(_file.ConfigPath, cancellationToken).ConfigureAwait(false) is { } read)
 			{
 				(config, unsaved) = read;
 			}
 			// 上次保存在替换文件时中断，新内容还留在临时文件里；只剩备份时视为用户删除配置来重置
-			else if (File.Exists(TempPath))
+			else if (_file.TempFileExists())
 			{
 				if (await TryRestoreTempFileAsync(cancellationToken).ConfigureAwait(false) is { } restored)
 				{
 					config = restored.Config;
 					// 临时文件已经完整写好，先放回原处：重写要先删掉这份唯一的最新内容，写不成就只剩更旧的备份
-					unsaved = !TryMoveTempFileBack() || restored.HasInvalidValues;
+					unsaved = !_file.TryMoveTempFileBack() || restored.HasInvalidValues;
 				}
 				else
 				{
-					config = await TryRestoreAsync(BackupPath, cancellationToken).ConfigureAwait(false);
+					config = await TryRestoreAsync(_file.BackupPath, cancellationToken).ConfigureAwait(false);
 					unsaved = config is not null;
 				}
 			}
 
 			// 没有备份才算第一次运行；用户删配置文件来重置时备份还在，不导入旧版
-			if (config is null && !File.Exists(BackupPath) && await TryImportLegacyAsync(cancellationToken).ConfigureAwait(false) is { } legacy)
+			if (config is null && !_file.BackupExists() && await TryImportLegacyAsync(cancellationToken).ConfigureAwait(false) is { } legacy)
 			{
 				config = legacy;
 				unsaved = true;
@@ -239,65 +219,22 @@ internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions>
 		}
 		catch (JsonException exception)
 		{
-			LogConfigCorrupted(logger, exception, _configPath);
-			config = await TryRestoreAsync(BackupPath, cancellationToken).ConfigureAwait(false);
+			LogConfigCorrupted(logger, exception, _file.ConfigPath);
+			config = await TryRestoreAsync(_file.BackupPath, cancellationToken).ConfigureAwait(false);
 			PreserveCorruptedFile(config is not null);
 			unsaved = config is not null;
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
 			// 读不到时不能用默认值覆盖用户的配置
-			LogConfigUnreadable(logger, exception, _configPath);
+			AppConfigFile.LogConfigUnreadable(logger, exception, _file.ConfigPath);
 			_isReadOnly = true;
 		}
 
-		config ??= new AppConfig();
-		config.ApplyDefaults();
-		RestrictPermissions();
+		AppConfig normalized = (config ?? new AppConfig()).Normalize();
+		_file.RestrictPermissions();
 
-		return (config, unsaved);
-	}
-
-	private async ValueTask<ReadResult?> ReadWithRetryAsync(string path, CancellationToken cancellationToken)
-	{
-		for (int attempt = 1; ; ++attempt)
-		{
-			try
-			{
-				return await ReadAsync(path, cancellationToken).ConfigureAwait(false);
-			}
-			catch (IOException) when (attempt < ReadAttempts)
-			{
-				await Task.Delay(ReadRetryDelay, timeProvider, cancellationToken).ConfigureAwait(false);
-			}
-		}
-	}
-
-	// 配置、临时文件和备份都这样读：新版本可能新增了枚举名，手改也可能写错一个值，只让读不出的值回到默认值，不是能逐项清理的 JSON 对象才算损坏
-	private async ValueTask<ReadResult?> ReadAsync(string path, CancellationToken cancellationToken)
-	{
-		if (!File.Exists(path))
-		{
-			return null;
-		}
-
-		try
-		{
-			await using FileStream stream = File.OpenRead(path);
-
-			if (await JsonSerializer.DeserializeAsync(stream, AppConfigJsonContext.Default.AppConfig, cancellationToken).ConfigureAwait(false) is { } config)
-			{
-				return new ReadResult(config, false);
-			}
-		}
-		catch (JsonException)
-		{
-			// 整份读不出时才逐项清理，正常的配置不多解析一遍
-		}
-
-		// 顶层的 null 反序列化不报错；不按损坏处理就会当成没有配置，下次保存还会拿它替换掉好的备份
-		JsonObject root = await ReadObjectAsync(path, cancellationToken).ConfigureAwait(false) ?? throw new JsonException("The config is not a JSON object.");
-		return new ReadResult(DeserializeSkippingInvalidValues(root, path), true);
+		return (normalized, unsaved);
 	}
 
 	private async ValueTask<AppConfig?> TryImportLegacyAsync(CancellationToken cancellationToken)
@@ -324,13 +261,7 @@ internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions>
 	{
 		try
 		{
-			if (!File.Exists(path))
-			{
-				return null;
-			}
-
-			JsonObject legacy = await ReadObjectAsync(path, cancellationToken).ConfigureAwait(false) ?? throw new JsonException("The legacy config is not a JSON object.");
-			return DeserializeSkippingInvalidValues(LegacyConfig.ToCurrent(legacy), path);
+			return await _file.ReadLegacyAsync(path, cancellationToken).ConfigureAwait(false);
 		}
 		catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
 		{
@@ -339,73 +270,11 @@ internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions>
 		}
 	}
 
-	private static async ValueTask<JsonObject?> ReadObjectAsync(string path, CancellationToken cancellationToken)
-	{
-		await using FileStream stream = File.OpenRead(path);
-		return await JsonNode.ParseAsync(stream, documentOptions: DocumentOptions, cancellationToken: cancellationToken).ConfigureAwait(false) as JsonObject;
-	}
-
-	private AppConfig DeserializeSkippingInvalidValues(JsonObject root, string path)
-	{
-		RemoveInvalidValues(root, AppConfigJsonContext.Default.AppConfig, string.Empty, path);
-		return root.Deserialize(AppConfigJsonContext.Default.AppConfig) ?? throw new UnreachableException();
-	}
-
-	private void RemoveInvalidValues(JsonObject node, JsonTypeInfo typeInfo, string prefix, string path)
-	{
-		foreach ((string key, JsonNode? value) in node.ToArray())
-		{
-			if (typeInfo.Properties.FirstOrDefault(candidate => string.Equals(candidate.Name, key, StringComparison.OrdinalIgnoreCase)) is not { } property
-				|| AppConfigJsonContext.Default.GetTypeInfo(property.PropertyType) is not { } propertyTypeInfo)
-			{
-				continue;
-			}
-
-			string name = prefix + property.Name;
-
-			// 列表里读不出的项只丢这一项，保留其余项和用户排好的顺序
-			if (value is JsonArray items && propertyTypeInfo is { Kind: JsonTypeInfoKind.Enumerable, ElementType: { } elementType } && AppConfigJsonContext.Default.GetTypeInfo(elementType) is { } elementTypeInfo)
-			{
-				for (int i = items.Count - 1; i >= 0; i--)
-				{
-					if (items[i] is JsonObject item && elementTypeInfo.Kind is JsonTypeInfoKind.Object)
-					{
-						RemoveInvalidValues(item, elementTypeInfo, $"{name}[{i}].", path);
-					}
-					else if (items[i] is null || !CanRead(items[i], elementTypeInfo))
-					{
-						LogInvalidValue(logger, $"{name}[{i}]", path);
-						items.RemoveAt(i);
-					}
-				}
-			}
-
-			if (!CanRead(value, propertyTypeInfo))
-			{
-				LogInvalidValue(logger, name, path);
-				node.Remove(key);
-			}
-		}
-	}
-
-	private static bool CanRead(JsonNode? value, JsonTypeInfo typeInfo)
-	{
-		try
-		{
-			_ = value.Deserialize(typeInfo);
-			return true;
-		}
-		catch (JsonException)
-		{
-			return false;
-		}
-	}
-
 	private async ValueTask<AppConfig?> TryRestoreAsync(string path, CancellationToken cancellationToken)
 	{
 		try
 		{
-			AppConfig? config = (await ReadWithRetryAsync(path, cancellationToken).ConfigureAwait(false))?.Config;
+			AppConfig? config = (await _file.ReadWithRetryAsync(path, cancellationToken).ConfigureAwait(false))?.Config;
 
 			if (config is not null)
 			{
@@ -428,69 +297,35 @@ internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions>
 	}
 
 	// 只有内容损坏才退回备份：暂时读不到时退回备份再写盘会删掉这份唯一的最新内容
-	private async ValueTask<ReadResult?> TryRestoreTempFileAsync(CancellationToken cancellationToken)
+	private async ValueTask<AppConfigFile.ReadResult?> TryRestoreTempFileAsync(CancellationToken cancellationToken)
 	{
 		try
 		{
-			ReadResult? read = await ReadWithRetryAsync(TempPath, cancellationToken).ConfigureAwait(false);
+			AppConfigFile.ReadResult? read = await _file.ReadWithRetryAsync(_file.TempPath, cancellationToken).ConfigureAwait(false);
 
 			if (read is not null)
 			{
-				LogRestored(logger, TempPath);
+				LogRestored(logger, _file.TempPath);
 			}
 
 			return read;
 		}
 		catch (JsonException exception)
 		{
-			LogConfigCorrupted(logger, exception, TempPath);
+			LogConfigCorrupted(logger, exception, _file.TempPath);
 			return null;
 		}
 	}
 
-	private bool TryMoveTempFileBack()
-	{
-		try
-		{
-			File.Move(TempPath, _configPath);
-			return true;
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-		{
-			LogSaveFailed(logger, exception, _configPath);
-			return false;
-		}
-	}
-
-	// 恢复出配置时只复制：取消或写回失败时下次照样从备份恢复，移走的话只剩备份会被当成用户删了配置
-	// 没有可恢复的就移走，否则每次启动都会再当成损坏处理一遍
 	private void PreserveCorruptedFile(bool isRestored)
 	{
-		string target = $"{_configPath}.corrupt-{timeProvider.GetLocalNow().ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}";
-
-		try
+		if (!_file.TryPreserveCorruptedFile(isRestored))
 		{
-			if (isRestored)
-			{
-				File.Copy(_configPath, target, true);
-				_isCorruptFileInPlace = true;
-			}
-			else
-			{
-				File.Move(_configPath, target, true);
-			}
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-		{
-			LogConfigUnreadable(logger, exception, _configPath);
 			_isReadOnly = true;
-			return;
 		}
-
-		// 损坏的文件可能是旧版本写的，权限没收紧过，里面同样有 Cookie
-		if (!OperatingSystem.IsWindows())
+		else if (isRestored)
 		{
-			RestrictPermissions(target);
+			_isCorruptFileInPlace = true;
 		}
 	}
 
@@ -503,7 +338,7 @@ internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions>
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
-			LogSaveFailed(logger, exception, _configPath);
+			AppConfigFile.LogSaveFailed(logger, exception, _file.ConfigPath);
 			return false;
 		}
 	}
@@ -516,136 +351,17 @@ internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions>
 			return;
 		}
 
-		// 不写默认值，以后调整默认值对老房间同样生效
-		JsonObject node = SerializeToJsonObject(_config, AppConfigJsonContext.Default.AppConfig);
-		RemoveDefaults(node, DefaultNode);
-
-		if (node[nameof(AppConfig.Rooms)] is JsonArray rooms)
-		{
-			foreach (JsonObject room in rooms.OfType<JsonObject>())
-			{
-				RemoveDefaults(room, DefaultRoomNode);
-			}
-		}
-
-		CreateConfigDirectory();
-		File.Delete(TempPath);
-		WriteTempFile(node);
-
-		if (File.Exists(_configPath))
-		{
-			// 原处还是损坏的文件时不拿它替换备份
-			File.Replace(TempPath, _configPath, _isCorruptFileInPlace ? null : BackupPath);
-		}
-		else
-		{
-			File.Move(TempPath, _configPath);
-		}
-
+		// 原处还是损坏的文件时不拿它替换备份
+		_file.Write(AppConfigJson.ToPersistedNode(_config), !_isCorruptFileInPlace);
 		_isDirty = false;
 		_isCorruptFileInPlace = false;
-	}
-
-	private void WriteTempFile(JsonObject node)
-	{
-		using FileStream stream = new(TempPath, CreateTempFileOptions());
-		using Utf8JsonWriter writer = new(stream, WriterOptions);
-		node.WriteTo(writer);
-		writer.Flush();
-		stream.Flush(true);
-	}
-
-	private static void RemoveDefaults(JsonObject node, JsonObject defaults)
-	{
-		foreach ((string key, JsonNode? value) in node.ToArray())
-		{
-			if (JsonNode.DeepEquals(Normalize(value), Normalize(defaults[key])))
-			{
-				node.Remove(key);
-			}
-		}
-
-		return;
-
-		static JsonNode? Normalize(JsonNode? node)
-		{
-			return node?.GetValueKind() is JsonValueKind.String && string.IsNullOrEmpty(node.GetValue<string>()) ? null : node;
-		}
-	}
-
-	// 配置里有登录 Cookie，Unix 上只允许当前用户读写
-	private void CreateConfigDirectory()
-	{
-		if (Path.GetDirectoryName(_configPath) is not { Length: > 0 } directory)
-		{
-			return;
-		}
-
-		if (OperatingSystem.IsWindows())
-		{
-			Directory.CreateDirectory(directory);
-		}
-		else
-		{
-			Directory.CreateDirectory(directory, PrivateDirectoryMode);
-		}
-	}
-
-	private static FileStreamOptions CreateTempFileOptions()
-	{
-		FileStreamOptions options = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-
-		if (!OperatingSystem.IsWindows())
-		{
-			options.UnixCreateMode = PrivateFileMode;
-		}
-
-		return options;
-	}
-
-	private void RestrictPermissions()
-	{
-		if (OperatingSystem.IsWindows())
-		{
-			return;
-		}
-
-		RestrictPermissions(_configPath);
-		RestrictPermissions(BackupPath);
-	}
-
-	[UnsupportedOSPlatform("windows")]
-	private void RestrictPermissions(string path)
-	{
-		try
-		{
-			if (File.Exists(path))
-			{
-				File.SetUnixFileMode(path, PrivateFileMode);
-			}
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-		{
-			LogPermissionsNotRestricted(logger, exception, path);
-		}
-	}
-
-	private static JsonObject SerializeToJsonObject<T>(T value, JsonTypeInfo<T> typeInfo)
-	{
-		return JsonSerializer.SerializeToNode(value, typeInfo) as JsonObject ?? throw new InvalidOperationException($"Serialized {typeof(T).Name} is not a JSON object.");
 	}
 
 	[LoggerMessage(Level = LogLevel.Error, Message = "Config file {Path} is corrupted")]
 	private static partial void LogConfigCorrupted(ILogger logger, Exception exception, string path);
 
-	[LoggerMessage(Level = LogLevel.Error, Message = "Config file {Path} cannot be read, changes will not be saved")]
-	private static partial void LogConfigUnreadable(ILogger logger, Exception exception, string path);
-
 	[LoggerMessage(Level = LogLevel.Error, Message = "Config backup {Path} cannot be read")]
 	private static partial void LogBackupUnreadable(ILogger logger, Exception exception, string path);
-
-	[LoggerMessage(Level = LogLevel.Warning, Message = "Config value {Name} in {Path} is invalid and was reset to its default")]
-	private static partial void LogInvalidValue(ILogger logger, string name, string path);
 
 	[LoggerMessage(Level = LogLevel.Warning, Message = "Config restored from {Path}")]
 	private static partial void LogRestored(ILogger logger, string path);
@@ -655,12 +371,4 @@ internal sealed partial class AppConfigManager(IOptions<AppConfigStorageOptions>
 
 	[LoggerMessage(Level = LogLevel.Warning, Message = "Legacy config file {Path} cannot be imported")]
 	private static partial void LogLegacyUnreadable(ILogger logger, Exception exception, string path);
-
-	[LoggerMessage(Level = LogLevel.Error, Message = "Failed to save config file {Path}")]
-	private static partial void LogSaveFailed(ILogger logger, Exception exception, string path);
-
-	[LoggerMessage(Level = LogLevel.Warning, Message = "Cannot restrict the permissions of {Path}")]
-	private static partial void LogPermissionsNotRestricted(ILogger logger, Exception exception, string path);
-
-	private readonly record struct ReadResult(AppConfig Config, bool HasInvalidValues);
 }

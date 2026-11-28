@@ -133,7 +133,7 @@ public sealed class RoomDanmuLoopTest
 	public async Task StatusAnsweredAfterTheDanmuTitleChangeKeepsTheNewTitleAsync(CancellationToken cancellationToken)
 	{
 		await using RecordingLoopHarness loop = new(cancellationToken, isNotificationEnabled: true);
-		await loop.UpdateConfigAsync(static config => config.NotifyOnTitleChange = true);
+		await loop.UpdateConfigAsync(static config => config with { NotifyOnTitleChange = true });
 		loop.GoOffline();
 		await loop.Session.RefreshAsync(cancellationToken);
 		TaskCompletionSource answered = new(TaskCreationOptions.RunContinuationsAsynchronously);

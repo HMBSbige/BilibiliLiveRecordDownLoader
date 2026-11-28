@@ -51,8 +51,8 @@ internal static class BilibiliHttpServiceCollectionExtensions
 	{
 		IAppConfigManager configManager = provider.GetRequiredService<IAppConfigManager>();
 
-		// 接口和直播流的每个请求都要取一次，而保存在配置锁里同步写盘；加载之后直接读当前配置，不排在保存后面
-		// UA 和 Cookie 各是一次引用读取，不会读到写了一半的值
+		// 接口和直播流的每个请求都要取一次，而保存在配置锁里同步写盘；加载之后直接读当前快照，不排在保存后面
+		// 快照发布之后不再修改，UA 和 Cookie 总是来自同一份配置
 		return new BilibiliIdentity(cancellationToken => configManager.LoadedConfig is { } loaded ? ValueTask.FromResult(CreateOptions(loaded)) : LoadAsync(cancellationToken));
 
 		async ValueTask<BilibiliRequestOptions> LoadAsync(CancellationToken cancellationToken)

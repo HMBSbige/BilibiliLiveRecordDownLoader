@@ -15,7 +15,7 @@ public sealed class RoomDanmakuRecordingTest
 	{
 		RecordingMediaTools mediaTools = new();
 		await using RecordingLoopHarness loop = Create(mediaTools, cancellationToken);
-		await loop.UpdateConfigAsync(static config => config.WriteChaptersOnConvert = true);
+		await loop.UpdateConfigAsync(static config => config with { WriteChaptersOnConvert = true });
 		FakeDanmuConnection danmu = await ConnectAsync(loop, masked: true);
 
 		StreamRequest stream = await loop.NextStreamAsync();
@@ -71,7 +71,7 @@ public sealed class RoomDanmakuRecordingTest
 	{
 		RecordingMediaTools mediaTools = new();
 		await using RecordingLoopHarness loop = Create(mediaTools, cancellationToken);
-		await loop.UpdateConfigAsync(static config => config.DanmakuOffset = TimeSpan.FromSeconds(2));
+		await loop.UpdateConfigAsync(static config => config with { DanmakuOffset = TimeSpan.FromSeconds(2) });
 		FakeDanmuConnection danmu = await ConnectAsync(loop);
 
 		StreamRequest stream = await loop.NextStreamAsync();
@@ -156,10 +156,10 @@ public sealed class RoomDanmakuRecordingTest
 	{
 		await using RecordingLoopHarness loop = Create(new RecordingMediaTools(), cancellationToken);
 		loop.Settings = loop.Settings with { IsRecordingEnabled = false };
-		await loop.UpdateConfigAsync(static config =>
+		await loop.UpdateConfigAsync(static config => config with
 		{
-			config.SplitOnTitleChange = true;
-			config.DanmakuOffset = TimeSpan.FromSeconds(3);
+			SplitOnTitleChange = true,
+			DanmakuOffset = TimeSpan.FromSeconds(3)
 		});
 		FakeDanmuConnection danmu = await ConnectAsync(loop, masked: true);
 		await loop.WaitUntilAsync(static snapshot => snapshot.Danmaku.IsRecording);
@@ -223,10 +223,10 @@ public sealed class RoomDanmakuRecordingTest
 	{
 		await using RecordingLoopHarness loop = Create(new RecordingMediaTools(), cancellationToken);
 		loop.Settings = loop.Settings with { IsRecordingEnabled = false };
-		await loop.UpdateConfigAsync(static config =>
+		await loop.UpdateConfigAsync(static config => config with
 		{
-			config.SaveRawDanmaku = true;
-			config.SplitOnTitleChange = true;
+			SaveRawDanmaku = true,
+			SplitOnTitleChange = true
 		});
 
 		loop.GoOffline();
