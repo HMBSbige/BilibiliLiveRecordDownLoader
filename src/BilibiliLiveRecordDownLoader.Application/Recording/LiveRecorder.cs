@@ -2,9 +2,18 @@ namespace BilibiliLiveRecordDownLoader.Application.Recording;
 
 internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILiveStreamOpener opener, IRecordingFileSystem fileSystem, TimeProvider timeProvider, ILogger<LiveRecorder> logger)
 {
-	public async Task<RecordingAttempt> RecordAsync(long roomId, RecordingProfile profile, bool hasCookie, RecordingSession session, IRecordingObserver observer, SplitControl split, Func<string?> getFileTitle, CancellationToken cancellationToken)
+	public async Task<RecordingOutcome> RecordAsync(long roomId, RecordingProfile profile, bool hasCookie, RecordingSession session, IRecordingObserver observer, SplitControl split, Func<string?> getFileTitle, CancellationToken cancellationToken)
 	{
-		(ILiveStreamConnection connection, StreamCandidate candidate, CandidateBatch batch) = await OpenAsync(roomId, profile, hasCookie, session.Pool, cancellationToken);
+		return await OpenAsync(roomId, profile, hasCookie, session.Pool, cancellationToken) switch
+		{
+			OpenedStream opened => new RecordingOutcome.Recorded(await RecordAsync(opened, roomId, profile, session, observer, split, getFileTitle, cancellationToken)),
+			OpenFailure failure => new RecordingOutcome.NotOpened(failure)
+		};
+	}
+
+	private async Task<RecordingAttempt> RecordAsync(OpenedStream opened, long roomId, RecordingProfile profile, RecordingSession session, IRecordingObserver observer, SplitControl split, Func<string?> getFileTitle, CancellationToken cancellationToken)
+	{
+		(ILiveStreamConnection connection, StreamCandidate candidate, CandidateBatch batch) = opened;
 		Uri endpoint = connection.Source;
 
 		try
@@ -51,28 +60,41 @@ internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILi
 		}
 	}
 
-	private async Task<(ILiveStreamConnection Connection, StreamCandidate Candidate, CandidateBatch Batch)> OpenAsync(long roomId, RecordingProfile profile, bool hasCookie, CandidatePool pool, CancellationToken cancellationToken)
+	private async Task<OpenResult> OpenAsync(long roomId, RecordingProfile profile, bool hasCookie, CandidatePool pool, CancellationToken cancellationToken)
 	{
 		CandidateOpenFailures failures = new();
 		CandidateRequest request = CandidateRequest.Create(profile, hasCookie);
+		bool isNothingOffered = false;
 
-		await foreach ((CandidateBatch batch, StreamCandidate candidate) in pool.GetCandidatesAsync(request, ct => RequestCandidatesAsync(roomId, profile, request, ct), cancellationToken))
+		await foreach ((CandidateBatch batch, StreamCandidate candidate) in pool.GetCandidatesAsync(request, FetchAsync, cancellationToken))
 		{
 			failures.OnTrying(batch);
 
 			if (await opener.OpenAsync(candidate, profile.HostSelection, profile.StreamConnectTimeout, (uri, failure) => OnHostFailed(candidate, uri, failure), cancellationToken) is { } connection)
 			{
-				return (connection, candidate, batch);
+				return new OpenedStream(connection, candidate, batch);
 			}
+		}
+
+		if (isNothingOffered)
+		{
+			return new OpenFailure($"Room {roomId} has no usable stream.", new RoomProblem.NoStreamOffered(), IsStreamerSilent: true);
 		}
 
 		if (failures.Last is not ({ } failed, { } host, { } error))
 		{
-			throw new StreamUnavailableException("No live stream endpoint is left to try.", new RoomProblem.NoStreamLeft(), isStreamerSilent: false);
+			return new OpenFailure("No live stream endpoint is left to try.", new RoomProblem.NoStreamLeft(), IsStreamerSilent: false);
 		}
 
 		RoomProblem.EndpointFailed endpointFailed = new(failed.ToDto(), host.Host, RecordingEnd.GetFailure(error));
-		throw new StreamUnavailableException($"None of the live stream endpoints could be opened, the last one failed with {failed.Name} {host.Host}: {error.Message}", new RoomProblem.StreamsUnavailable(endpointFailed), failures.IsStreamerSilent);
+		return new OpenFailure($"None of the live stream endpoints could be opened, the last one failed with {failed.Name} {host.Host}: {error.Message}", new RoomProblem.StreamsUnavailable(endpointFailed), failures.IsStreamerSilent);
+
+		async Task<CandidateBatch?> FetchAsync(CancellationToken ct)
+		{
+			CandidateBatch? batch = await RequestCandidatesAsync(roomId, profile, request, ct);
+			isNothingOffered = batch is null;
+			return batch;
+		}
 
 		void OnHostFailed(StreamCandidate candidate, Uri uri, StreamHostFailure failure)
 		{
@@ -89,13 +111,13 @@ internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILi
 		}
 	}
 
-	private async Task<CandidateBatch> RequestCandidatesAsync(long roomId, RecordingProfile profile, CandidateRequest request, CancellationToken cancellationToken)
+	private async Task<CandidateBatch?> RequestCandidatesAsync(long roomId, RecordingProfile profile, CandidateRequest request, CancellationToken cancellationToken)
 	{
 		StreamListing listing = await candidateApi.GetStreamCandidatesAsync(roomId, profile.Quality.Qn, cancellationToken);
 
 		if (listing.Candidates is [])
 		{
-			throw new StreamUnavailableException($"Room {roomId} has no usable stream.", new RoomProblem.NoStreamOffered(), isStreamerSilent: true);
+			return null;
 		}
 
 		IReadOnlyList<StreamCandidate.Variant> variants = MasterPlaylistCandidates.ShouldFetch(profile, listing.Candidates)
@@ -155,6 +177,10 @@ internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILi
 			QualityRestriction.LoginMayHaveExpired => "the login may have expired"
 		};
 	}
+
+	private sealed record OpenedStream(ILiveStreamConnection Connection, StreamCandidate Candidate, CandidateBatch Batch);
+
+	private readonly union OpenResult(OpenedStream, OpenFailure);
 
 	// 连接只管字节，房间还要知道录的是哪路流
 	private sealed class TransferObserver(IRecordingObserver observer, RecordingStream stream) : IRecordingTransferObserver

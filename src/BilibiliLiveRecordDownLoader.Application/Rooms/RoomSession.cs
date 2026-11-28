@@ -2,7 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace BilibiliLiveRecordDownLoader.Application.Rooms;
 
-internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServices services, Action onChanged) : IRecordingObserver, IAsyncDisposable
+internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServices services, Action onChanged) : IRecordingLoopHost, IAsyncDisposable
 {
 	private readonly Lock _lock = new();
 	private readonly CancellationTokenSource _lifetime = new();
@@ -75,7 +75,9 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		}
 	}
 
-	private string? Title
+	RoomConfig IRecordingLoopHost.Settings => Settings;
+
+	string? IRecordingLoopHost.Title
 	{
 		get
 		{
@@ -96,6 +98,8 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 			}
 		}
 	}
+
+	string IRecordingLoopHost.StreamerName => StreamerName;
 
 	public void Start()
 	{
@@ -462,7 +466,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 			}
 
 			_recordingCancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-			_recordingTask = RunRecordingLoopAsync(_recordingCancellation.Token);
+			_recordingTask = new RoomRecordingLoop(this, services, Danmaku, _notifier, _logger).RunAsync(_recordingCancellation.Token);
 		}
 
 		UpdateDanmaku();
@@ -508,7 +512,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		return new DanmakuRunSettings(DanmakuProfile.Create(config, room), config.RecordDirectory, config.IncludeTitleInFileName, RecordingSplitPolicy.Create(config, room).OnTitleChange);
 	}
 
-	private bool ShouldKeepRecording(CancellationToken cancellationToken)
+	bool IRecordingLoopHost.ShouldKeepRecording(CancellationToken cancellationToken)
 	{
 		lock (_lock)
 		{
@@ -516,58 +520,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		}
 	}
 
-	private async Task RunRecordingLoopAsync(CancellationToken cancellationToken)
-	{
-		await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-		using IDisposable? scope = _logger.BeginRoomScope(RoomId);
-		using IDisposable diskSpaceWatch = services.DiskSpaceMonitor.Watch();
-		RecordingSession recordingSession = new(services.TimeProvider, () => LogVerifiedBatchFailed(_logger));
-		SetLastError(null);
-
-		try
-		{
-			while (ShouldKeepRecording(cancellationToken))
-			{
-				SetConnecting();
-				AppConfig config = await services.ConfigManager.GetAsync(cancellationToken);
-				RecordingProfile profile = RecordingProfile.Create(config, Settings);
-
-				try
-				{
-					RecordingAttempt attempt = await RecordAttemptAsync(config, profile, recordingSession, cancellationToken);
-					await HandleAttemptEndAsync(attempt, recordingSession, config, profile, cancellationToken);
-				}
-				catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-				{
-					throw;
-				}
-				catch (Exception exception) when (cancellationToken.IsCancellationRequested)
-				{
-					// 停止时磁盘卡住，收尾会抛出写盘失败；这是要求的停止，不留错误提示
-					LogStoppedWithError(_logger, exception);
-					throw new OperationCanceledException(cancellationToken);
-				}
-				catch (Exception exception)
-				{
-					await HandleAttemptFailureAsync(exception, recordingSession.Faults, config, profile, cancellationToken);
-				}
-			}
-		}
-		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-		{
-			LogRecordingStopped(_logger);
-		}
-		catch (Exception exception)
-		{
-			LogRecordingLoopFailed(_logger, exception);
-		}
-		finally
-		{
-			OnRecordingLoopEnded();
-		}
-	}
-
-	private void OnRecordingLoopEnded()
+	void IRecordingLoopHost.OnRecordingLoopEnded()
 	{
 		lock (_lock)
 		{
@@ -584,157 +537,6 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 		// 循环退出的同时可能又收到了开播消息
 		TryStartRecording();
-	}
-
-	private async Task<RecordingAttempt> RecordAttemptAsync(AppConfig config, RecordingProfile profile, RecordingSession recordingSession, CancellationToken cancellationToken)
-	{
-		SplitControl split = SetSplitControl(new SplitControl(() => RecordingSplitPolicy.Create(GetLatestConfig(config), Settings), () => GetLatestConfig(config).RemoveFillerData));
-
-		try
-		{
-			return await services.Recorder.RecordAsync(RoomId, profile, GetLatestConfig(config).Cookie is not null, recordingSession, this, split, () => GetLatestConfig(config).IncludeTitleInFileName ? Title : null, cancellationToken);
-		}
-		finally
-		{
-			// 之后的刷新和重连等待都不算在录制，最后一段的后处理和弹幕收尾也不等它们
-			SetConnecting();
-
-			if (TakeRecording() is (var path, var closed))
-			{
-				services.PostProcessor.TrackSegment(path, closed, Danmaku.CompleteSegment(path), GetSegmentContextAsync, _logger);
-			}
-
-			Danmaku.OnVideoEnded();
-		}
-	}
-
-	private async Task HandleAttemptEndAsync(RecordingAttempt attempt, RecordingSession recordingSession, AppConfig config, RecordingProfile profile, CancellationToken cancellationToken)
-	{
-		// 流结束时尽快确认是否已下播，下播造成的断流不算线路故障
-		bool isRefreshed = await TryRefreshAsync(cancellationToken);
-
-		if (attempt.IsQuickFailure)
-		{
-			recordingSession.Faults.OnQuickFailure(attempt.ActiveDuration);
-		}
-		else
-		{
-			if (attempt.HasDiskWorked)
-			{
-				recordingSession.Faults.OnRecorded();
-			}
-
-			SetLastError(null);
-		}
-
-		if (!ShouldKeepRecording(cancellationToken))
-		{
-			LogRecordingEnded(_logger, attempt.End.Description);
-			return;
-		}
-
-		if (attempt.End is RecordingEnd.WriteFailed { Exception: var writeFailure })
-		{
-			recordingSession.Pool.OnAttemptEnded(attempt);
-			ReportWriteFailure(recordingSession.Faults, config, writeFailure);
-			await WaitAfterFailureAsync(writeFailure, profile.StreamReconnectDelay, cancellationToken);
-		}
-		else if (attempt.IsQuickFailure)
-		{
-			LogAttemptFailed(attempt);
-			SetLastError(new RoomProblem.EndpointFailed(attempt.Candidate.ToDto(), attempt.Endpoint.Host, attempt.End.Failure));
-
-			// 连上之后等不到数据，而接口照常访问得到、仍是直播中：主播端停了推流
-			if (isRefreshed && attempt.End is RecordingEnd.Idle)
-			{
-				recordingSession.Faults.OnStreamerSilent();
-			}
-
-			if (recordingSession.Pool.OnAttemptEnded(attempt) is AttemptVerdict.WaitBeforeReconnect)
-			{
-				LogAllEndpointsFailed(_logger, profile.StreamReconnectDelay);
-				ReportStall(recordingSession.Faults, config);
-				await Task.Delay(profile.StreamReconnectDelay, services.TimeProvider, cancellationToken);
-			}
-		}
-		else
-		{
-			recordingSession.Pool.OnAttemptEnded(attempt);
-			LogRecordingEnded(_logger, attempt.End.Description);
-		}
-	}
-
-	private void LogAttemptFailed(RecordingAttempt attempt)
-	{
-		if (attempt.End is RecordingEnd.Faulted { Exception: var exception })
-		{
-			LogAttemptFaulted(_logger, exception, attempt.Candidate.Name, attempt.Endpoint.Host, attempt.ActiveDuration);
-		}
-		else
-		{
-			LogAttemptEnded(_logger, attempt.Candidate.Name, attempt.Endpoint.Host, attempt.ActiveDuration, attempt.End.Description);
-		}
-	}
-
-	private async Task HandleAttemptFailureAsync(Exception exception, RecordingFaultTracker faults, AppConfig config, RecordingProfile profile, CancellationToken cancellationToken)
-	{
-		// 拉不到流也可能是已经下播
-		await TryRefreshAsync(cancellationToken);
-
-		if (!ShouldKeepRecording(cancellationToken))
-		{
-			LogRecordingEnded(_logger, exception.Message);
-			return;
-		}
-
-		switch (exception)
-		{
-			case RecordingWriteException writeFailure:
-				ReportWriteFailure(faults, config, writeFailure);
-				break;
-			case StreamUnavailableException { IsStreamerSilent: true }:
-				faults.OnStreamerSilent();
-				break;
-			default:
-				ReportStall(faults, config);
-				break;
-		}
-
-		await WaitAfterFailureAsync(exception, profile.StreamReconnectDelay, cancellationToken);
-	}
-
-	private void ReportStall(RecordingFaultTracker faults, AppConfig config)
-	{
-		if (faults.TryReportStall() && GetLatestConfig(config).NotifyOnRecordingError)
-		{
-			_notifier.ShowRecordingStalled(StreamerName);
-		}
-	}
-
-	private void ReportWriteFailure(RecordingFaultTracker faults, AppConfig config, RecordingWriteException exception)
-	{
-		if (faults.TryReportWriteFailure() && GetLatestConfig(config).NotifyOnRecordingError)
-		{
-			_notifier.ShowWriteFailed(StreamerName, exception);
-		}
-	}
-
-	// 一次录制可能持续几个小时，期间改的设置要立即生效，不能一直用这一次开始时取到的快照
-	private AppConfig GetLatestConfig(AppConfig fallback)
-	{
-		return services.ConfigManager.LoadedConfig ?? fallback;
-	}
-
-	private async Task WaitAfterFailureAsync(Exception exception, TimeSpan delay, CancellationToken cancellationToken)
-	{
-		LogRecordingFailed(_logger, exception, delay);
-		SetLastError(exception switch
-		{
-			RecordingWriteException writeFailure => new RoomProblem.WriteFailed(writeFailure.Failure),
-			StreamUnavailableException unavailable => unavailable.Problem,
-			_ => LivePlatformErrors.ToProblem(exception)
-		});
-		await Task.Delay(delay, services.TimeProvider, cancellationToken);
 	}
 
 	private async Task<bool> TryRefreshAsync(CancellationToken cancellationToken)
@@ -756,7 +558,12 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		}
 	}
 
-	private void SetConnecting()
+	Task<bool> IRecordingLoopHost.TryRefreshAsync(CancellationToken cancellationToken)
+	{
+		return TryRefreshAsync(cancellationToken);
+	}
+
+	void IRecordingLoopHost.SetConnecting()
 	{
 		lock (_lock)
 		{
@@ -767,7 +574,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		onChanged();
 	}
 
-	private void SetLastError(RoomProblem? error)
+	void IRecordingLoopHost.SetLastError(RoomProblem? error)
 	{
 		lock (_lock)
 		{
@@ -777,14 +584,12 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		onChanged();
 	}
 
-	private SplitControl SetSplitControl(SplitControl split)
+	void IRecordingLoopHost.SetSplitControl(SplitControl split)
 	{
 		lock (_lock)
 		{
 			_split = split;
 		}
-
-		return split;
 	}
 
 	private async ValueTask<SegmentContext> GetSegmentContextAsync()
@@ -794,7 +599,12 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		return new SegmentContext(RecordingProfile.Create(config, room), DanmakuProfile.Create(config, room), () => StreamerName);
 	}
 
-	private (string Path, Task Closed)? TakeRecording()
+	ValueTask<SegmentContext> IRecordingLoopHost.GetSegmentContextAsync()
+	{
+		return GetSegmentContextAsync();
+	}
+
+	(string Path, Task Closed)? IRecordingLoopHost.TakeRecording()
 	{
 		lock (_lock)
 		{
@@ -822,32 +632,4 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 	[LoggerMessage(Level = LogLevel.Information, Message = "Live status: {Status}")]
 	private static partial void LogLiveStatusChanged(ILogger logger, LiveStatus status);
-
-	[LoggerMessage(Level = LogLevel.Warning, Message = "Every stream failed, retrying in {Delay}")]
-	private static partial void LogAllEndpointsFailed(ILogger logger, TimeSpan delay);
-
-	[LoggerMessage(Level = LogLevel.Information, Message = "The stream URLs that recorded before stopped working, requesting new ones")]
-	private static partial void LogVerifiedBatchFailed(ILogger logger);
-
-	[LoggerMessage(Level = LogLevel.Information, Message = "Recording ended: {Reason}")]
-	private static partial void LogRecordingEnded(ILogger logger, string reason);
-
-	[LoggerMessage(Level = LogLevel.Warning, Message = "{Stream} stream from {Host} failed after {Duration} of data")]
-	private static partial void LogAttemptFaulted(ILogger logger, Exception exception, string stream, string host, TimeSpan duration);
-
-	[LoggerMessage(Level = LogLevel.Warning, Message = "{Stream} stream from {Host} ended after {Duration} of data ({Reason})")]
-	private static partial void LogAttemptEnded(ILogger logger, string stream, string host, TimeSpan duration, string reason);
-
-	[LoggerMessage(Level = LogLevel.Warning, Message = "Recording stopped before the file was finished")]
-	private static partial void LogStoppedWithError(ILogger logger, Exception exception);
-
-	[LoggerMessage(Level = LogLevel.Information, Message = "Recording stopped")]
-	private static partial void LogRecordingStopped(ILogger logger);
-
-	[LoggerMessage(Level = LogLevel.Error, Message = "Recording failed, retrying in {Delay}")]
-	private static partial void LogRecordingFailed(ILogger logger, Exception exception, TimeSpan delay);
-
-	// 仍在直播且开着录制时，循环结束后会立即重新开始
-	[LoggerMessage(Level = LogLevel.Error, Message = "The recording loop failed unexpectedly")]
-	private static partial void LogRecordingLoopFailed(ILogger logger, Exception exception);
 }

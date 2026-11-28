@@ -15,6 +15,9 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 	private readonly List<Removal> _closing = [];
 	private long _version;
 
+	// 停止之后建的会话没有人再释放，所以不再建会话
+	private bool _isStopped;
+
 	// 房间的顺序和设置只记在这里，配置里的房间列表照它整份写回
 	private RoomCatalog? _catalog;
 	private long _catalogVersion;
@@ -53,6 +56,12 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 
 		lock (_lock)
 		{
+			// 启动途中就退出时这里已经停止；不建会话，也不算启动失败
+			if (_isStopped)
+			{
+				return;
+			}
+
 			foreach (RoomConfig room in Catalog.Rooms.Where(room => !_sessions.ContainsKey(room.RoomId)))
 			{
 				RoomSession session = sessionFactory.Create(room, Touch);
@@ -71,6 +80,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 
 		lock (_lock)
 		{
+			_isStopped = true;
 			sessions = [.. OrderedSessions()];
 			closing = [.. _closing.Select(static removal => removal.Closed.Task)];
 			_sessions.Clear();
@@ -104,6 +114,8 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 
 		lock (_lock)
 		{
+			ThrowIfStopped();
+
 			if (Catalog.Find(room.RoomId) is not null)
 			{
 				throw new UserFriendlyException(AppLanguage.Current.RoomAlreadyExists.ToString(room.RoomId.ToString(AppLanguage.FormatCulture)));
@@ -144,6 +156,8 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 
 		lock (_lock)
 		{
+			ThrowIfStopped();
+
 			for (int index = 0; index < settings.Count; ++index)
 			{
 				results[index] = AddResolved(settings[index], resolved, errors, created);
@@ -354,6 +368,15 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigManager con
 			{
 				yield return session;
 			}
+		}
+	}
+
+	// 在锁内调用；查询房间信息时停止的话，添加也在这里失败
+	private void ThrowIfStopped()
+	{
+		if (_isStopped)
+		{
+			throw new OperationCanceledException();
 		}
 	}
 

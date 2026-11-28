@@ -1,4 +1,5 @@
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
+using Microsoft.Extensions.Logging;
 using System.Diagnostics;
 using System.Net;
 
@@ -48,6 +49,24 @@ public sealed class RoomRecordingNotificationTest
 			await Assert.That(notified).IsGreaterThanOrEqualTo(RecordingFaultTracker.StallThreshold);
 			await Assert.That(shown.Title).Contains("streamer");
 			await Assert.That(shown.Type).IsEqualTo(AppNotificationType.Error);
+		}
+	}
+
+	// 打不开流之后的处理又抛出意外异常时不当成又一次录制失败重试，录制循环带着这个异常结束后重新开始
+	[Test]
+	public async Task UnexpectedFailureWhileHandlingAStreamThatDidNotOpenEndsTheLoopAsync(CancellationToken cancellationToken)
+	{
+		await using RecordingLoopHarness loop = new(cancellationToken);
+		InvalidOperationException failure = new("notification failed");
+		loop.Notifications.Failure = failure;
+		loop.GoLive();
+
+		await FailUntilNotifiedAsync(loop, await loop.NextStreamAsync(), 1);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(loop.Logs).Contains(log => log is { Level: LogLevel.Error, Message: "The recording loop failed unexpectedly" } && log.Exception == failure);
+			await Assert.That(loop.Logs).DoesNotContain(log => log.Exception == failure && log.Message.StartsWith("Recording failed", StringComparison.Ordinal));
 		}
 	}
 

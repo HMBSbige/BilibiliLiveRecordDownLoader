@@ -1,6 +1,7 @@
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.ViewModels.Common;
 using BilibiliLiveRecordDownLoader.ViewModels.Dialogs;
+using ReactiveUI.Primitives;
 using System.Globalization;
 using System.Windows.Input;
 
@@ -197,6 +198,22 @@ public sealed class RoomEditorViewModelTest
 		{
 			await Assert.That((isCustom, error)).IsEqualTo((false, null));
 			await Assert.That(settings.Quality).IsEqualTo(StreamQuality.Original);
+		}
+	}
+
+	// 退出时房间已经停止，添加也就不做了；程序马上就关，不留提示，运行时自带的取消消息也没有本地化
+	[Test]
+	public async Task AddingAfterTheRoomsStoppedShowsNoErrorAsync(CancellationToken cancellationToken)
+	{
+		using RoomEditorViewModel editor = new(null, Global, static (_, _) => Task.FromException(new OperationCanceledException()));
+
+		editor.RoomIdText = "1";
+		await editor.SaveCommand.Execute().ToTask(cancellationToken);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(editor.ErrorMessage).IsNull();
+			await Assert.That(editor.Result.IsCompleted).IsFalse();
 		}
 	}
 

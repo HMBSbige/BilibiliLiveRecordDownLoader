@@ -217,7 +217,11 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 			await _submit(settings, cancellationToken);
 			Close(settings);
 		}
-		catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+		// 房间服务只在房间已经随退出停止时抛这个异常，程序马上就关，不留提示
+		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+		{
+		}
+		catch (Exception exception) when (exception is not OperationCanceledException)
 		{
 			ErrorMessage = exception.Message;
 		}

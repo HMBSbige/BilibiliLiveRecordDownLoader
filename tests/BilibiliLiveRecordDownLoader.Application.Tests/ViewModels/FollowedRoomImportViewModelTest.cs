@@ -143,6 +143,22 @@ public sealed class FollowedRoomImportViewModelTest
 		}
 	}
 
+	// 退出时房间已经停止，导入也就不做了；程序马上就关，不留提示，运行时自带的取消消息也没有本地化
+	[Test]
+	public async Task ImportingAfterTheRoomsStoppedShowsNoErrorAsync(CancellationToken cancellationToken)
+	{
+		using FollowedRoomImportViewModel dialog = Open(new FakeRoomAppService(Followed) { AddRange = static _ => throw new OperationCanceledException() });
+
+		Select(dialog, 7777);
+		await dialog.ImportCommand.Execute().ToTask(cancellationToken);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(dialog.ErrorMessage).IsNull();
+			await Assert.That(dialog.Result.IsCompleted).IsFalse();
+		}
+	}
+
 	// 每种原因用的资源键和参数；房间号按 AppLanguage.FormatCulture 格式化
 	public static IEnumerable<TestDataRow<Func<(RoomLookupFailure Failure, string Expected)>>> FailureCases()
 	{

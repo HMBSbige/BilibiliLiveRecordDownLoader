@@ -8,9 +8,10 @@ public interface IRoomAppService
 
 	IReadOnlyList<RoomSnapshot> GetRooms();
 
-	// 房间不存在、被风控拦截或已经添加时抛 UserFriendlyException
+	// 房间不存在、被风控拦截或已经添加时抛 UserFriendlyException；房间已经随退出停止时抛 OperationCanceledException
 	Task<RoomSnapshot> AddAsync(RoomSettingsDto settings, CancellationToken cancellationToken = default);
 
+	// 房间已经随退出停止时抛 OperationCanceledException，一个都不添加
 	Task<IReadOnlyList<RoomAddResult>> AddRangeAsync(IReadOnlyList<RoomSettingsDto> settings, CancellationToken cancellationToken = default);
 
 	// 未登录时抛 LoginRequiredException，被风控拦截时抛 UserFriendlyException

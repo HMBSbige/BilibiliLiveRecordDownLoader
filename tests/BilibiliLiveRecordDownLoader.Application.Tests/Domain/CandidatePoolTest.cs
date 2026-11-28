@@ -306,14 +306,32 @@ public sealed class CandidatePoolTest
 		}
 	}
 
-	// 和录制时一样逐个打开候选流的主机，打开失败就标记
+	[Test]
+	public async Task NoStreamOfferedEndsTheRoundAndFailuresAreRememberedAsync()
+	{
+		Pool pool = new(static sign => sign is "2" ? null : TwoHosts(sign));
+
+		await pool.OpenAsync(OnlyB);
+		pool.Request = pool.Request with { HasCookie = true };
+		string nothing = await pool.OpenAsync(Always);
+		string next = await pool.OpenAsync(Always);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(nothing).IsEqualTo("none");
+			await Assert.That(next).IsEqualTo("Fmp4@b.test?sign=3");
+			await Assert.That(pool.Requests).IsEqualTo(3);
+		}
+	}
+
+	// 和录制时一样逐个打开候选流的主机，打开失败就标记；create 返回 null 表示接口没给流
 	private sealed class Pool
 	{
-		private readonly Func<string, StreamCandidate[]> _create;
+		private readonly Func<string, StreamCandidate[]?> _create;
 		private readonly CandidatePool _pool;
 		private (StreamCandidate Candidate, Uri Endpoint)? _opened;
 
-		public Pool(Func<string, StreamCandidate[]> create)
+		public Pool(Func<string, StreamCandidate[]?> create)
 		{
 			_create = create;
 			_pool = new CandidatePool(() => Retirements.Add(Requests));
@@ -364,10 +382,10 @@ public sealed class CandidatePoolTest
 			return _pool.OnAttemptEnded(new RecordingAttempt(candidate, endpoint, restriction, activeDuration, end ?? new RecordingEnd.Completed(StreamEndReason.EndOfStream)));
 		}
 
-		private Task<CandidateBatch> FetchAsync(CancellationToken cancellationToken)
+		private Task<CandidateBatch?> FetchAsync(CancellationToken cancellationToken)
 		{
 			string sign = (++Requests).ToString(CultureInfo.InvariantCulture);
-			return Task.FromResult(new CandidateBatch(_create(sign), new Dictionary<long, string>(), Request));
+			return Task.FromResult(_create(sign) is { } candidates ? new CandidateBatch(candidates, new Dictionary<long, string>(), Request) : null);
 		}
 	}
 }

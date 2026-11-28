@@ -19,7 +19,8 @@ public sealed class CandidatePool(Action onVerifiedBatchRetired)
 	// 403 多半是签名作废，验证之前就被拒的地址从来没能用过，不算；其他节点不校验时靠后的流还能录，不重新请求就回不到首选流：整路打不开就立即重新请求，从别的主机打开了就录完这次再请求
 	private bool _isRejected;
 
-	public async IAsyncEnumerable<(CandidateBatch Batch, StreamCandidate Candidate)> GetCandidatesAsync(CandidateRequest request, Func<CancellationToken, Task<CandidateBatch>> fetch, [EnumeratorCancellation] CancellationToken cancellationToken)
+	// fetch 返回 null 表示接口这次没给流，枚举到此结束；没有新的一批，失败标记照旧留着
+	public async IAsyncEnumerable<(CandidateBatch Batch, StreamCandidate Candidate)> GetCandidatesAsync(CandidateRequest request, Func<CancellationToken, Task<CandidateBatch?>> fetch, [EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		if (_batch?.Request != request)
 		{
@@ -28,7 +29,17 @@ public sealed class CandidatePool(Action onVerifiedBatchRetired)
 
 		while (true)
 		{
-			CandidateBatch batch = _batch ?? Adopt(await fetch(cancellationToken));
+			CandidateBatch? batch = _batch;
+
+			if (batch is null)
+			{
+				if (await fetch(cancellationToken) is not { } fetched)
+				{
+					yield break;
+				}
+
+				batch = Adopt(fetched);
+			}
 
 			foreach (StreamCandidate offered in batch.Candidates)
 			{

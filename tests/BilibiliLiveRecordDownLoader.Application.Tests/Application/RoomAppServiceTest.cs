@@ -282,6 +282,46 @@ public sealed class RoomAppServiceTest
 		}
 	}
 
+	// 查询房间信息时退出：停止之后建的会话没有人再释放
+	[Test]
+	[MethodDataSource(nameof(AddsDuringStop))]
+	public async Task AddingWhileStoppingCreatesNoSessionAsync(Func<IRoomAppService, CancellationToken, Task> add, CancellationToken cancellationToken)
+	{
+		await using Harness harness = await Harness.CreateAsync();
+		TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		harness.Handler.RoomInfoGate = released.Task;
+
+		Task adding = add(harness.Rooms, cancellationToken);
+		await TestWait.UntilAsync(() => harness.RoomInfoQueries.Any(static query => query.Contains(FirstRoomId.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)), "the room is being looked up", cancellationToken);
+		await harness.Rooms.StopAsync();
+		released.SetResult();
+
+		using (Assert.Multiple())
+		{
+			await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => adding);
+			await Assert.That(harness.Rooms.GetRooms()).IsEmpty();
+			await Assert.That(harness.Config.UpdateCount).IsEqualTo(0);
+		}
+	}
+
+	public static IEnumerable<TestDataRow<Func<Func<IRoomAppService, CancellationToken, Task>>>> AddsDuringStop()
+	{
+		yield return new(static () => static (rooms, cancellationToken) => rooms.AddAsync(Room(FirstRoomId), cancellationToken), DisplayName: "Add");
+		yield return new(static () => static (rooms, cancellationToken) => rooms.AddRangeAsync([Room(FirstRoomId), Room(SecondRoomId)], cancellationToken), DisplayName: "AddRange");
+	}
+
+	// 启动途中就退出时，停止先于启动完成
+	[Test]
+	public async Task StartingAfterStopCreatesNoSessionAsync(CancellationToken cancellationToken)
+	{
+		await using Harness harness = await Harness.CreateAsync(isStarted: false);
+
+		await harness.Rooms.StopAsync();
+		await harness.Rooms.StartAsync(cancellationToken);
+
+		await Assert.That(harness.Rooms.GetRooms()).IsEmpty();
+	}
+
 	[Test]
 	[MethodDataSource(nameof(RoomListChanges))]
 	public async Task RoomChangesReplaceTheRoomListInsteadOfChangingItAsync(Func<IRoomAppService, CancellationToken, Task> change, RoomSettingsDto[] expected, CancellationToken cancellationToken)
@@ -532,9 +572,11 @@ public sealed class RoomAppServiceTest
 			{
 				case "/xlive/web-room/v1/index/getRoomBaseInfo":
 				{
+					// 取门要在记下查询之前：测试看到启动时的刷新已记下就设门，那次刷新若在这之后才取门就会一直等下去，退出时释放会话也跟着卡住
+					Task? roomInfoGate = RoomInfoGate;
 					HttpResponseMessage response = RespondRoomInfo(HttpUtility.ParseQueryString(uri.Query).GetValues("room_ids") ?? []);
 
-					if (RoomInfoGate is { } gate)
+					if (roomInfoGate is { } gate)
 					{
 						await gate;
 					}
