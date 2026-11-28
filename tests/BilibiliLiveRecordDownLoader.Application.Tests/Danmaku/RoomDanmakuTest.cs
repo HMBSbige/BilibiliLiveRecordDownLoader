@@ -152,6 +152,47 @@ public sealed class RoomDanmakuTest : IDisposable
 		await Assert.That(await CommentsAsync("b.xml", cancellationToken)).IsEquivalentTo([("推过末尾", 0.5), ("第二段", 1.0)], CollectionOrdering.Matching);
 	}
 
+	// 顺延的弹幕记的是画面位置，写进下一段时按下一段文件头里的偏移换算，和那个文件里的其他弹幕一致；录制中途改了偏移也是这样
+	[Test]
+	[Arguments(2, 1.0, 2.5)]
+	[Arguments(0, 0.0, 0.5)]
+	[Arguments(5, 4.0, 5.5)]
+	public async Task DanmakuCarriedIntoTheNextSegmentUseItsOffsetAsync(int nextOffsetSeconds, double carriedAt, double ownAt, CancellationToken cancellationToken)
+	{
+		TimeSpan offset = TimeSpan.FromSeconds(2);
+		ControlledTimeline timeline = new() { Duration = static _ => TimeSpan.FromSeconds(10) };
+		await using RoomDanmaku danmaku = Create();
+		string first = _directory.Combine("a.flv");
+		string second = _directory.Combine("b.flv");
+		danmaku.SetRecording(true);
+		danmaku.OnVideoStarted(timeline, first, Run([SuppressMessage("ReSharper", "AccessToModifiedClosure")] () => offset));
+		// 画面在 9 秒，加上 2 秒偏移就过了这一段的末尾
+		timeline.Next().SetResult(new TimelinePosition(0, first, TimeSpan.FromSeconds(9)));
+		danmaku.OnReceived(Comment("顺延"));
+		await BarrierAsync(danmaku, cancellationToken);
+
+		offset = TimeSpan.FromSeconds(nextOffsetSeconds);
+		danmaku.OnSettingsChanged();
+		Task<DanmakuSegment?> closed = danmaku.CompleteSegment(first);
+		danmaku.OnSegmentStarted(second);
+		await closed.WaitAsync(cancellationToken);
+		timeline.Next().SetResult(new TimelinePosition(1, second, TimeSpan.FromSeconds(0.5)));
+		danmaku.OnReceived(Comment("第二段"));
+		Task<DanmakuSegment?> last = danmaku.CompleteSegment(second);
+		danmaku.OnVideoEnded();
+		await last.WaitAsync(cancellationToken);
+		await danmaku.DisposeAsync();
+		DanmakuFile next = await DanmakuXmlReader.ReadFileAsync(_directory.Combine("b.xml"), cancellationToken);
+		TimeSpan? nextOffset = next.Source is DanmakuFileSource.Native { Header.Offset: var value } ? value : null;
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(await CommentsAsync("a.xml", cancellationToken)).IsEmpty();
+			await Assert.That(nextOffset).IsEqualTo(TimeSpan.FromSeconds(nextOffsetSeconds));
+			await Assert.That(await CommentsAsync("b.xml", cancellationToken)).IsEquivalentTo([("顺延", carriedAt), ("第二段", ownAt)], CollectionOrdering.Matching);
+		}
+	}
+
 	[Test]
 	public async Task DanmakuPastTheEndOfASegmentAreLeftOutWhenTheNextSegmentHasNoFileAsync(CancellationToken cancellationToken)
 	{
@@ -802,6 +843,12 @@ public sealed class RoomDanmakuTest : IDisposable
 	private DanmakuRun Run(Func<bool>? isEnabled = null, bool saveRaw = false, bool splitOnTitleChange = false, TimeSpan offset = default)
 	{
 		return new DanmakuRun(static () => new DanmakuFileHeader { RoomId = 1, Title = "title" }, _ => ValueTask.FromResult(new DanmakuRunSettings(new DanmakuProfile(isEnabled?.Invoke() ?? true, true, DanmakuGiftMode.None, true, offset, true, true, saveRaw, false), _directory.Root, false, splitOnTitleChange)));
+	}
+
+	// 偏移在每次读设置时取，用来模拟录制中途改偏移
+	private DanmakuRun Run(Func<TimeSpan> offset)
+	{
+		return new DanmakuRun(static () => new DanmakuFileHeader { RoomId = 1, Title = "title" }, _ => ValueTask.FromResult(new DanmakuRunSettings(new DanmakuProfile(true, true, DanmakuGiftMode.None, true, offset(), true, true, false, false), _directory.Root, false, false)));
 	}
 
 	private async Task BarrierAsync(RoomDanmaku danmaku, CancellationToken cancellationToken)

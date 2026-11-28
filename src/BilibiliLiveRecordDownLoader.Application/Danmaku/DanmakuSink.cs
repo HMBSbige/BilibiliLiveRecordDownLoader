@@ -20,6 +20,16 @@ internal closed class DanmakuSink(string path, IDanmakuWriter writer, DanmakuPro
 
 	public bool IsPaused { get; set; }
 
+	// 仅弹幕文件头里的偏移是 0，不用配置的偏移
+	public TimeSpan FromFileTime(TimeSpan time)
+	{
+		return this switch
+		{
+			Video video => DanmakuSegmentTiming.FromFileTime(time, video.Profile.Offset),
+			Text => time
+		};
+	}
+
 	public sealed class Video(string path, IDanmakuWriter writer, DanmakuProfile profile, DanmakuVideoRun run, string videoPath) : DanmakuSink(path, writer, profile)
 	{
 		public DanmakuVideoRun Run { get; } = run;
@@ -48,12 +58,34 @@ internal sealed class DanmakuVideoRun(IRecordingTimeline timeline, DanmakuRun ru
 
 	public DanmakuRunSettings Settings { get; set; } = settings;
 
+	// 按段开始的先后登记，没录弹幕的段值为 null
+	public OrderedDictionary<string, DanmakuSink.Video?> Sinks { get; } = new(StringComparer.Ordinal);
+
 	// 超出上一段末尾的记录，已经换算成下一段的时间
 	public List<DanmakuRecord> Spill { get; } = [];
 
 	public long LateCount { get; set; }
 
 	public long NoNextFileCount { get; set; }
+
+	// 还没登记的是最新的一段
+	public bool HasOpenSinkBefore(DanmakuSink.Video sink)
+	{
+		foreach (DanmakuSink.Video? other in Sinks.Values)
+		{
+			if (ReferenceEquals(other, sink))
+			{
+				return false;
+			}
+
+			if (other is not null)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
 }
 
 internal sealed class DanmakuTextRun(DanmakuRun run)
