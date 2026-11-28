@@ -12,21 +12,10 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 	private readonly Lock _lock = new();
 	private readonly CancellationTokenSource _lifetime = new();
 	private readonly ILogger _logger = services.Logger.WithRoomScope(settings.RoomId);
+	private readonly RoomNotifier _notifier = new(settings.RoomId, services.Notifications);
+	private readonly LiveRoomState _room = new(settings.RoomId);
+	private readonly RoomActivity _activity = new();
 	private RoomConfig _settings = settings;
-	private long _shortId;
-	private string? _userName;
-	private string? _title;
-	private string _area = string.Empty;
-	private string _parentArea = string.Empty;
-	private string _liveId = string.Empty;
-	private DateTimeOffset? _liveStartTime;
-	private bool _isTextOnlyActive;
-	private LiveStatus _liveStatus = LiveStatus.Unknown;
-	private long _danmuVersion;
-	// 弹幕最后一次推送直播状态、标题时的版本：比查询前取得的版本新时，应答里的对应部分已经过时
-	private long _liveStatusVersion;
-	private long _titleVersion;
-	private RecordStatus _recordStatus;
 	private double _bytesPerSecond;
 	private string? _recordingPath;
 	private Task _recordingClosed = Task.CompletedTask;
@@ -39,7 +28,6 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 	[SuppressMessage("Usage", "CA2213", Justification = "录制循环退出时释放，DisposeAsync 会等循环结束")]
 	private CancellationTokenSource? _recordingCancellation;
 	private Task _recordingTask = Task.CompletedTask;
-	private bool _isRecordingLoopActive;
 	private bool _isStarted;
 	private bool _disposed;
 
@@ -53,7 +41,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		{
 			lock (_lock)
 			{
-				return _shortId;
+				return _room.ShortId;
 			}
 		}
 	}
@@ -64,7 +52,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		{
 			lock (_lock)
 			{
-				return _recordStatus is not RecordStatus.Idle || _isTextOnlyActive;
+				return _activity.IsBusy;
 			}
 		}
 	}
@@ -76,7 +64,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		{
 			lock (_lock)
 			{
-				return _danmuVersion;
+				return _room.DanmuVersion;
 			}
 		}
 	}
@@ -98,7 +86,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		{
 			lock (_lock)
 			{
-				return _title;
+				return _room.Title;
 			}
 		}
 	}
@@ -109,12 +97,10 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		{
 			lock (_lock)
 			{
-				return string.IsNullOrEmpty(_userName) ? RoomId.ToString(CultureInfo.InvariantCulture) : _userName;
+				return _room.StreamerName;
 			}
 		}
 	}
-
-	private Uri LiveRoomUri { get; } = new(AppConsts.LiveRoomUrlPrefix + settings.RoomId.ToString(CultureInfo.InvariantCulture));
 
 	public void Start()
 	{
@@ -135,7 +121,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 	{
 		lock (_lock)
 		{
-			return new RoomSnapshot(_settings.ToDto(), _shortId, _userName, _title, _liveStatus, _recordStatus, _bytesPerSecond, _activeRecording, _lastError) { Danmaku = Danmaku.Snapshot };
+			return new RoomSnapshot(_settings.ToDto(), _room.ShortId, _room.UserName, _room.Title, _room.LiveStatus, _activity.RecordStatus, _bytesPerSecond, _activeRecording, _lastError) { Danmaku = Danmaku.Snapshot };
 		}
 	}
 
@@ -188,20 +174,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 	{
 		lock (_lock)
 		{
-			_shortId = info.ShortId;
-			_userName = info.UserName;
-
-			if (IsCurrent(_titleVersion, danmuVersion))
-			{
-				_area = info.AreaName;
-				_parentArea = info.ParentAreaName;
-			}
-
-			if (IsCurrent(_liveStatusVersion, danmuVersion))
-			{
-				_liveId = info.LiveId;
-				_liveStartTime = info.LiveStartTime;
-			}
+			_room.ApplyInfo(info, danmuVersion);
 		}
 
 		SetTitle(info.Title, danmuVersion);
@@ -256,7 +229,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 			_recordingPath = path;
 			_recordingClosed = closed;
 			_activeRecording = new ActiveRecordingDto(stream.Format, stream.Codec, stream.Quality, stream.Restriction, stream.QualityNames, services.TimeProvider.GetUtcNow());
-			_recordStatus = RecordStatus.Recording;
+			_activity.OnRecordingStarted();
 			Danmaku.OnVideoStarted(timeline, path, CreateDanmakuRun());
 		}
 
@@ -387,58 +360,26 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 	internal void Handle(DanmakuMessage message)
 	{
-		LiveStatus? status = message switch
-		{
-			DanmakuMessage.LiveStarted => LiveStatus.Live,
-			DanmakuMessage.LiveStopped { IsRound: true } => LiveStatus.Round,
-			DanmakuMessage.LiveStopped => LiveStatus.Idle,
-			DanmakuMessage.RoomChanged or DanmakuMessage.Connected or DanmakuMessage.LoginNotice or DanmakuMessage.Comment or DanmakuMessage.SuperChat or DanmakuMessage.SuperChatDeleted or DanmakuMessage.Gift or DanmakuMessage.GuardBought or DanmakuMessage.Raw => null
-		};
-
 		// 标题分段会立刻用分区写新文件的文件头，先更新分区
 		if (message is DanmakuMessage.RoomChanged changed)
 		{
-			UpdateAreaFromDanmu(changed);
+			lock (_lock)
+			{
+				_room.OnRoomChangedPushed(changed);
+			}
+
 			SetTitle(changed.Title);
 		}
 
-		if (status is { } value)
+		if (LiveRoomState.PushedStatusOf(message) is { } status)
 		{
-			SetLiveStatusFromDanmu(value);
-		}
-	}
-
-	private void UpdateAreaFromDanmu(DanmakuMessage.RoomChanged changed)
-	{
-		lock (_lock)
-		{
-			_titleVersion = ++_danmuVersion;
-			_area = changed.AreaName ?? _area;
-			_parentArea = changed.ParentAreaName ?? _parentArea;
-		}
-	}
-
-	private void SetLiveStatusFromDanmu(LiveStatus status)
-	{
-		lock (_lock)
-		{
-			_liveStatusVersion = ++_danmuVersion;
-
-			// 开播消息不带本场的 live_id 和开播时间，留着的是上一场的值
-			if (status is LiveStatus.Live && _liveStatus is not LiveStatus.Live)
+			lock (_lock)
 			{
-				_liveId = string.Empty;
-				_liveStartTime = null;
+				_room.OnLiveStatusPushed(status);
 			}
+
+			SetLiveStatus(status);
 		}
-
-		SetLiveStatus(status);
-	}
-
-	// 调用方在写入的同一把锁里比较，Apply 更新房间信息之后才到的弹幕消息也能让旧应答作废
-	private static bool IsCurrent(long pushedVersion, long? danmuVersion)
-	{
-		return danmuVersion is not { } version || pushedVersion <= version;
 	}
 
 	private void SetTitle(string title, long? danmuVersion = null)
@@ -448,21 +389,19 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 		lock (_lock)
 		{
-			if (_title == title || !IsCurrent(_titleVersion, danmuVersion))
+			if (_room.ChangeTitle(title, danmuVersion) is not { } change)
 			{
 				return;
 			}
 
-			notify = _title is not null && _settings.IsNotificationEnabled;
-			split = _title is not null && _recordStatus is RecordStatus.Recording ? _split : null;
+			notify = RoomActivity.ShouldNotifyTitleChange(change, _settings);
+			split = _activity.ShouldSplitOnTitleChange(change) ? _split : null;
 
 			// 和分段、开始仅弹幕的工作在同一把锁里排队，标题记录不会排到它们前面
-			if (_title is not null)
+			if (!change.IsInitial)
 			{
 				Danmaku.OnTitleChanged(title);
 			}
-
-			_title = title;
 		}
 
 		LogTitleChanged(_logger, title);
@@ -481,7 +420,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 	{
 		if ((await services.ConfigManager.GetAsync()).NotifyOnTitleChange)
 		{
-			services.Notifications.Show(AppLanguage.Current.TitleChanged.ToString(StreamerName), title, link: LiveRoomUri);
+			_notifier.ShowTitleChanged(StreamerName, title);
 		}
 	}
 
@@ -492,13 +431,12 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 		lock (_lock)
 		{
-			if (_liveStatus == status || !IsCurrent(_liveStatusVersion, danmuVersion))
+			if (!_room.ChangeLiveStatus(status, danmuVersion))
 			{
 				return;
 			}
 
-			_liveStatus = status;
-			title = _title;
+			title = _room.Title;
 			notify = _settings.IsNotificationEnabled;
 		}
 
@@ -513,7 +451,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 		if (notify)
 		{
-			services.Notifications.Show(AppLanguage.Current.LiveStarted.ToString(StreamerName), title ?? string.Empty, link: LiveRoomUri);
+			_notifier.ShowLiveStarted(StreamerName, title);
 		}
 
 		TryStartRecording();
@@ -523,12 +461,11 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 	{
 		lock (_lock)
 		{
-			if (_disposed || _isRecordingLoopActive || !_settings.IsRecordingEnabled || _liveStatus is not LiveStatus.Live)
+			if (_disposed || !_activity.TryStartLoop(_settings, _room.LiveStatus))
 			{
 				return;
 			}
 
-			_isRecordingLoopActive = true;
 			_recordingCancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
 			_recordingTask = RunRecordingLoopAsync(_recordingCancellation.Token);
 		}
@@ -536,29 +473,23 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 		UpdateDanmaku();
 	}
 
-	// 录制循环还在收尾时不开始仅录弹幕，免得两边同时写
 	private void UpdateDanmaku()
 	{
 		lock (_lock)
 		{
-			bool isTextOnly = !_disposed && _settings is { IsDanmakuEnabled: true, IsRecordingEnabled: false } && !_isRecordingLoopActive && _liveStatus is LiveStatus.Live;
+			TextOnlyChange change = _activity.UpdateTextOnly(_settings, _room.LiveStatus, _disposed);
 
-			if (isTextOnly != _isTextOnlyActive)
+			if (change is TextOnlyChange.Started)
 			{
-				_isTextOnlyActive = isTextOnly;
-
-				if (isTextOnly)
-				{
-					Danmaku.StartTextOnly(CreateDanmakuRun());
-				}
-				else
-				{
-					Danmaku.StopTextOnly();
-					Danmaku.EndSession();
-				}
+				Danmaku.StartTextOnly(CreateDanmakuRun());
+			}
+			else if (change is TextOnlyChange.Stopped)
+			{
+				Danmaku.StopTextOnly();
+				Danmaku.EndSession();
 			}
 
-			Danmaku.SetRecording(!_disposed && _settings.IsDanmakuEnabled && (_isRecordingLoopActive || isTextOnly));
+			Danmaku.SetRecording(_activity.IsRecordingDanmaku(_settings, _disposed));
 		}
 	}
 
@@ -571,17 +502,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 	{
 		lock (_lock)
 		{
-			return new DanmakuFileHeader
-			{
-				RoomId = RoomId,
-				ShortId = _shortId,
-				Streamer = _userName ?? string.Empty,
-				Title = _title ?? string.Empty,
-				Area = _area,
-				ParentArea = _parentArea,
-				LiveId = _liveId,
-				LiveStartTime = _liveStartTime
-			};
+			return _room.CreateDanmakuHeader();
 		}
 	}
 
@@ -596,7 +517,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 	{
 		lock (_lock)
 		{
-			return !cancellationToken.IsCancellationRequested && _settings.IsRecordingEnabled && _liveStatus is LiveStatus.Live;
+			return !cancellationToken.IsCancellationRequested && RoomActivity.ShouldKeepRecording(_settings, _room.LiveStatus);
 		}
 	}
 
@@ -656,8 +577,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 	{
 		lock (_lock)
 		{
-			_isRecordingLoopActive = false;
-			_recordStatus = RecordStatus.Idle;
+			_activity.OnLoopEnded();
 			_activeRecording = null;
 			_bytesPerSecond = 0;
 			_recordingCancellation?.Dispose();
@@ -793,7 +713,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 	{
 		if (faults.TryReportStall() && GetLatestConfig(config).NotifyOnRecordingError)
 		{
-			services.Notifications.Show(AppLanguage.Current.RecordingStalled.ToString(StreamerName), AppLanguage.Current.RecordingStalledMessage, AppNotificationType.Error);
+			_notifier.ShowRecordingStalled(StreamerName);
 		}
 	}
 
@@ -801,7 +721,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 	{
 		if (faults.TryReportWriteFailure() && GetLatestConfig(config).NotifyOnRecordingError)
 		{
-			services.Notifications.Show(AppLanguage.Current.RecordingWriteFailed.ToString(StreamerName), exception.DisplayText, AppNotificationType.Error);
+			_notifier.ShowWriteFailed(StreamerName, exception);
 		}
 	}
 
@@ -846,7 +766,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 	{
 		lock (_lock)
 		{
-			_recordStatus = RecordStatus.Connecting;
+			_activity.OnConnecting();
 			_activeRecording = null;
 		}
 
