@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace BilibiliLiveRecordDownLoader.Application.Recording;
 
-internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFiles, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMediaProcessor mediaProcessor, IRecordingRemuxQueue remuxQueue, IAppConfigManager configManager, INotificationService notifications, TimeProvider timeProvider, ILogger<RecordingPostProcessor> logger)
+internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFiles, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMp4Converter mp4Converter, IRecordingRemuxQueue remuxQueue, IAppConfigManager configManager, INotificationService notifications, TimeProvider timeProvider, ILogger<RecordingPostProcessor> logger)
 {
 	private static readonly TimeSpan DanmakuCloseTimeout = TimeSpan.FromMinutes(2);
 
@@ -192,7 +192,7 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 	// 转换后的文件已经能正常播放，改不了名也不算失败
 	private async Task<string?> ConvertInPlaceAsync(string path, string destination, IReadOnlyList<RecordingChapter> chapters)
 	{
-		Mp4ConversionResult result = await mediaProcessor.ConvertToMp4InPlaceAsync(path, chapters);
+		Mp4ConversionResult result = await mp4Converter.ConvertToMp4InPlaceAsync(path, chapters);
 
 		switch (result)
 		{

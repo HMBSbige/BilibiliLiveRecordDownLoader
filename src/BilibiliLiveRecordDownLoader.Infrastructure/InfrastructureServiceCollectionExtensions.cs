@@ -11,7 +11,9 @@ public static class InfrastructureServiceCollectionExtensions
 		services.TryAddSingleton<IDiskSpaceProbe, DiskSpaceProbe>();
 		services.TryAddSingleton<IDanmakuFileStore, DanmakuFileStore>();
 		services.TryAddSingleton<IDanmakuSubtitleWriter, AssSubtitleWriter>();
-		services.TryAddSingleton<IMediaProcessor, FFmpegMediaProcessor>();
+		services.TryAddSingleton<IFFmpegTools, FFmpegMediaProcessor>();
+		services.TryAddSingleton<IMp4Converter, Mp4Converter>();
+		services.TryAddSingleton<IVideoProbe, VideoProbe>();
 		services.TryAddSingleton<IUpdateChecker, GitHubUpdateChecker>();
 		services.TryAddSingleton<BilibiliLivePlatform>();
 		services.TryAddSingleton<ILiveRoomApi>(static provider => provider.GetRequiredService<BilibiliLivePlatform>());

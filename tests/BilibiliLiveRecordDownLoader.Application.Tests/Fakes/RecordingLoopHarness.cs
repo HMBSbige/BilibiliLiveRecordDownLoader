@@ -65,11 +65,11 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 			// 磁盘卡住时，停止房间要靠排空超时才能结束，这时没有人推进假时钟
 			DrainTimeProvider = TimeProvider.System
 		};
-		LiveRecorder recorder = new(platform, opener, fileSystem, _configManager, Time, new CapturingLogger<LiveRecorder>(Logs, RecorderLogs));
+		LiveRecorder recorder = new(platform, opener, fileSystem, Time, new CapturingLogger<LiveRecorder>(Logs, RecorderLogs));
 
 		Danmu = new FakeDanmuSource(Time);
 		DanmakuFileStore danmakuFiles = new(Time);
-		_postProcessor = new RecordingPostProcessor(danmakuFiles, new AssSubtitleWriter(), fileSystem, new FFmpegMediaProcessor(_configManager, new CapturingLogger<FFmpegMediaProcessor>(Logs)), remuxes ?? new UnusedRemuxQueue(), _configManager, Notifications, Time, new CapturingLogger<RecordingPostProcessor>(Logs));
+		_postProcessor = new RecordingPostProcessor(danmakuFiles, new AssSubtitleWriter(), fileSystem, new Mp4Converter(), remuxes ?? new UnusedRemuxQueue(), _configManager, Notifications, Time, new CapturingLogger<RecordingPostProcessor>(Logs));
 		RoomSessionServices services = new
 		(
 			platform,

@@ -1,6 +1,6 @@
 namespace BilibiliLiveRecordDownLoader.Application.Danmaku;
 
-internal sealed partial class DanmakuAppService(IRoomDanmakuRegistry rooms, IDanmakuFileStore files, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMediaToolAppService mediaTools, IMediaProcessor mediaProcessor, BackgroundTaskAppService tasks, IAppConfigManager configManager, ILogger<DanmakuAppService> logger) : IDanmakuAppService
+internal sealed partial class DanmakuAppService(IRoomDanmakuRegistry rooms, IDanmakuFileStore files, IDanmakuSubtitleWriter subtitles, IRecordingFileSystem fileSystem, IMediaToolAppService mediaTools, IVideoProbe videoProbe, BackgroundTaskAppService tasks, IAppConfigManager configManager, ILogger<DanmakuAppService> logger) : IDanmakuAppService
 {
 	internal const int MaxDensityBins = 2000;
 
@@ -198,7 +198,7 @@ internal sealed partial class DanmakuAppService(IRoomDanmakuRegistry rooms, IDan
 		{
 			try
 			{
-				if (await mediaProcessor.ReadResolutionAsync(video, cancellationToken) is { } resolution)
+				if (await videoProbe.ReadResolutionAsync(video, cancellationToken) is { } resolution)
 				{
 					return resolution;
 				}

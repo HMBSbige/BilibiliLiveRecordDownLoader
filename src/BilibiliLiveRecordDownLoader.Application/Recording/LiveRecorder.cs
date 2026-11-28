@@ -1,11 +1,10 @@
 namespace BilibiliLiveRecordDownLoader.Application.Recording;
 
-internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILiveStreamOpener opener, IRecordingFileSystem fileSystem, IAppConfigManager configManager, TimeProvider timeProvider, ILogger<LiveRecorder> logger)
+internal sealed partial class LiveRecorder(IStreamCandidateApi candidateApi, ILiveStreamOpener opener, IRecordingFileSystem fileSystem, TimeProvider timeProvider, ILogger<LiveRecorder> logger)
 {
-	public async Task<RecordingAttempt> RecordAsync(long roomId, RecordingProfile profile, RecordingSession session, IRecordingObserver observer, SplitControl split, Func<string?> getFileTitle, CancellationToken cancellationToken)
+	public async Task<RecordingAttempt> RecordAsync(long roomId, RecordingProfile profile, bool hasCookie, RecordingSession session, IRecordingObserver observer, SplitControl split, Func<string?> getFileTitle, CancellationToken cancellationToken)
 	{
-		AppConfig config = await configManager.GetAsync(cancellationToken);
-		(ILiveStreamConnection connection, StreamCandidate candidate, CandidateBatch batch) = await OpenAsync(roomId, profile, config.Cookie is not null, session.Pool, cancellationToken);
+		(ILiveStreamConnection connection, StreamCandidate candidate, CandidateBatch batch) = await OpenAsync(roomId, profile, hasCookie, session.Pool, cancellationToken);
 		Uri endpoint = connection.Source;
 
 		try

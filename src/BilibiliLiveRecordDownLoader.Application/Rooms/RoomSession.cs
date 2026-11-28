@@ -592,7 +592,7 @@ internal sealed partial class RoomSession(RoomConfig settings, RoomSessionServic
 
 		try
 		{
-			return await services.Recorder.RecordAsync(RoomId, profile, recordingSession, this, split, () => GetLatestConfig(config).IncludeTitleInFileName ? Title : null, cancellationToken);
+			return await services.Recorder.RecordAsync(RoomId, profile, GetLatestConfig(config).Cookie is not null, recordingSession, this, split, () => GetLatestConfig(config).IncludeTitleInFileName ? Title : null, cancellationToken);
 		}
 		finally
 		{

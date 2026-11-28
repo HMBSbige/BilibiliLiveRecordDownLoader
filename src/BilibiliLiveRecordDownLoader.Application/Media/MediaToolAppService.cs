@@ -1,13 +1,13 @@
 namespace BilibiliLiveRecordDownLoader.Application.Media;
 
-internal sealed class MediaToolAppService(IMediaProcessor mediaProcessor, IRecordingFileSystem fileSystem, BackgroundTaskAppService backgroundTasks, ILogger<MediaToolAppService> logger) : IMediaToolAppService, IRecordingRemuxQueue
+internal sealed class MediaToolAppService(IFFmpegTools ffmpegTools, IRecordingFileSystem fileSystem, BackgroundTaskAppService backgroundTasks, ILogger<MediaToolAppService> logger) : IMediaToolAppService, IRecordingRemuxQueue
 {
 	// .mp4 只有本程序录的 fMP4 需要转换，由 GetMp4ConversionPath 识别
 	private static readonly HashSet<string> RemuxableExtensions = [with(StringComparer.OrdinalIgnoreCase), ".flv", ".ts", ".mkv", ".m4s", ".mp4"];
 
 	public Task<string?> GetFFmpegVersionAsync(CancellationToken cancellationToken = default)
 	{
-		return mediaProcessor.GetFFmpegVersionAsync(cancellationToken);
+		return ffmpegTools.GetFFmpegVersionAsync(cancellationToken);
 	}
 
 	public Task QueueRemuxAsync(RemuxInput input, CancellationToken cancellationToken = default)
@@ -33,7 +33,7 @@ internal sealed class MediaToolAppService(IMediaProcessor mediaProcessor, IRecor
 			throw new UserFriendlyException(AppLanguage.Current.InvalidTimeRange);
 		}
 
-		IMediaTranscoder transcoder = await mediaProcessor.GetTranscoderAsync(cancellationToken);
+		IMediaTranscoder transcoder = await ffmpegTools.GetTranscoderAsync(cancellationToken);
 		EnsureValidPaths(input.Source, input.Destination);
 
 		_ = backgroundTasks.Enqueue
@@ -63,7 +63,7 @@ internal sealed class MediaToolAppService(IMediaProcessor mediaProcessor, IRecor
 
 	private async Task<Task<BackgroundTaskSnapshot>> EnqueueRemuxAsync(MediaRemuxRequest request, bool deleteSource, CancellationToken cancellationToken)
 	{
-		IMediaTranscoder transcoder = await mediaProcessor.GetTranscoderAsync(cancellationToken);
+		IMediaTranscoder transcoder = await ffmpegTools.GetTranscoderAsync(cancellationToken);
 		EnsureValidPaths(request.Source, request.Destination);
 
 		string fileName = Path.GetFileName(request.Source);
