@@ -22,7 +22,7 @@
     <PackageVersion Include="Splat.Serilog" Version="22.0.1" />
   </ItemGroup>
   <ItemGroup>
-    <PackageVersion Include="Serilog" Version="4.4.0" />
+    <PackageVersion Include="Serilog" Version="4.4.1" />
     <PackageVersion Include="Serilog.Extensions.Logging" Version="11.0.0" />
     <PackageVersion Include="Serilog.Sinks.Async" Version="2.1.0" />
     <PackageVersion Include="Serilog.Sinks.Debug" Version="3.0.0" />
@@ -44,6 +44,6 @@
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
-    <PackageVersion Include="TUnit" Version="1.87.12" />
+    <PackageVersion Include="TUnit" Version="1.88.0" />
   </ItemGroup>
 </Project>
