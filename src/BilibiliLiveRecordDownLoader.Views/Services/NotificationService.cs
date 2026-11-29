@@ -9,6 +9,12 @@ internal sealed class NotificationService(ApplicationShell shell, ILauncherServi
 		Dispatcher.UIThread.Post(() => ShowCore(title, message, type, link));
 	}
 
+	// 文本在发出通知的那一刻生成，不等到界面线程上显示时
+	public void Show(IAppNotification notification)
+	{
+		Show(notification.Title, notification.Message, notification.Type, notification.Link);
+	}
+
 	private void ShowCore(string title, string message, AppNotificationType type, Uri? link)
 	{
 		MainWindow window = shell.Window;

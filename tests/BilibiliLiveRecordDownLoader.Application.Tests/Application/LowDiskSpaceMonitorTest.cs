@@ -1,5 +1,7 @@
+using BilibiliLiveRecordDownLoader.Application.Contracts.Storage;
 using BilibiliLiveRecordDownLoader.Application.Storage;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
+using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Storage;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics.CodeAnalysis;
@@ -56,6 +58,7 @@ public sealed class LowDiskSpaceMonitorTest
 		FakeConfigManager configManager = new();
 		(LowDiskSpaceMonitor monitor, FakeDiskSpace disk, RecordingNotifications notifications, FakeTimeProvider time) = Create(configManager);
 		disk.Available = Low;
+		string first = configManager.LoadedConfig.RecordDirectory;
 		using IDisposable watch = monitor.Watch();
 		await disk.WaitForCheckAsync(cancellationToken);
 
@@ -63,6 +66,13 @@ public sealed class LowDiskSpaceMonitorTest
 		time.Advance(LowDiskSpaceMonitor.CheckInterval);
 
 		await TestWait.UntilAsync(() => notifications.Shown.Count is 2, "the new record directory is alerted", cancellationToken);
+		string second = configManager.LoadedConfig.RecordDirectory;
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(notifications.Sent).IsEquivalentTo([new StorageNotification.LowDiskSpace(first), new StorageNotification.LowDiskSpace(second)], EqualityComparer<IAppNotification>.Default, CollectionOrdering.Matching);
+			await Assert.That(notifications.Shown).IsEquivalentTo([LowDiskSpaceShown(first), LowDiskSpaceShown(second)], CollectionOrdering.Matching);
+		}
 	}
 
 	[Test]
@@ -121,6 +131,11 @@ public sealed class LowDiskSpaceMonitorTest
 		{
 			await Assert.That(await logger.FirstEntryScopes.WaitAsync(cancellationToken)).IsEmpty();
 		}
+	}
+
+	private static ShownNotification LowDiskSpaceShown(string directory)
+	{
+		return new ShownNotification(AppLanguage.Current.LowDiskSpace, AppLanguage.Current.LowDiskSpaceMessage.ToString(directory), AppNotificationType.Warning, null);
 	}
 
 	private static (LowDiskSpaceMonitor, FakeDiskSpace, RecordingNotifications, FakeTimeProvider) Create(FakeConfigManager? config = null, ILogger<LowDiskSpaceMonitor>? logger = null)

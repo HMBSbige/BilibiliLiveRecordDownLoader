@@ -1,0 +1,8 @@
+// 只给 Domain、Application、Infrastructure 用。这几层只产出原因和通知这类数据，给用户看的文字由 Domain.Shared、Application.Contracts 里的原因和通知类型或界面层生成，切换语言后才能跟着变
+// 这里只拦直接取本地化资源：取得资源集的三个入口和资源集类型本身。契约层生成的文字被存成字符串再交给原因或通知（例如塞进 Other），分析器分不出来，靠评审
+P:BilibiliLiveRecordDownLoader.Domain.Shared.Localization.AppLanguage.Current;构造原因或通知，由它们生成文字
+P:BilibiliLiveRecordDownLoader.Domain.Shared.Localization.AppLanguage.Default;构造原因或通知，由它们生成文字
+M:BilibiliLiveRecordDownLoader.Domain.Shared.Localization.AppLanguage.Create(System.String);构造原因或通知，由它们生成文字
+T:DotNetCampus.Localizations.ILocalizedValues;构造原因或通知，由它们生成文字
+// 只有 Application 引用得到它
+M:BilibiliLiveRecordDownLoader.Application.Contracts.Platform.INotificationService.Show(System.String,System.String,BilibiliLiveRecordDownLoader.Application.Contracts.Platform.AppNotificationType,System.Uri);发 IAppNotification

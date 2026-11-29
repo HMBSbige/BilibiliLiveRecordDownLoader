@@ -13,5 +13,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
     <AdditionalFiles Include="..\BannedSymbols.txt" />
+    <AdditionalFiles Include="..\BannedSymbols.Localization.txt" />
   </ItemGroup>
 </Project>

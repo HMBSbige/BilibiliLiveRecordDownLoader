@@ -89,7 +89,7 @@ internal sealed partial class LowDiskSpaceMonitor(IDiskSpaceProbe diskSpace, IAp
 			{
 				_alertedDirectory = directory;
 				LogLowDiskSpace(logger, directory, info.AvailableBytes);
-				notifications.Show(AppLanguage.Current.LowDiskSpace, AppLanguage.Current.LowDiskSpaceMessage.ToString(directory), AppNotificationType.Warning);
+				notifications.Show(new StorageNotification.LowDiskSpace(directory));
 			}
 		}
 		catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)

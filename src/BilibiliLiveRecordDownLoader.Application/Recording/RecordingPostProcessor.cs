@@ -39,7 +39,7 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 
 		if ((await configReader.GetAsync()).NotifyOnRecordingError)
 		{
-			notifications.Show(AppLanguage.Current.PostProcessFailed.ToString(streamer), AppLanguage.Current.PostProcessFailedMessage.ToString(Path.GetFileName(path), failure), AppNotificationType.Error);
+			notifications.Show(new RecordingNotification.PostProcessFailed(streamer, Path.GetFileName(path), failure));
 		}
 	}
 
@@ -102,7 +102,7 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 	}
 
 	// 返回失败原因；转封装任务自身的失败已由任务队列记录
-	private async Task<string?> ProcessCoreAsync(string path, RecordingProfile profile, DanmakuSegment? danmaku, DanmakuProfile danmakuProfile)
+	private async Task<PostProcessFailure?> ProcessCoreAsync(string path, RecordingProfile profile, DanmakuSegment? danmaku, DanmakuProfile danmakuProfile)
 	{
 		try
 		{
@@ -132,11 +132,11 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 		catch (Exception exception)
 		{
 			LogPostProcessFailed(logger, exception, path);
-			return exception.Message;
+			return new PostProcessFailure.Other(exception.Message);
 		}
 	}
 
-	private async Task<string?> ProcessKeptAsync(string path, PostProcessPlan.Keep plan, DanmakuSegment? danmaku)
+	private async Task<PostProcessFailure?> ProcessKeptAsync(string path, PostProcessPlan.Keep plan, DanmakuSegment? danmaku)
 	{
 		IReadOnlyList<RecordingChapter>? chapters = null;
 
@@ -161,10 +161,10 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 		};
 	}
 
-	private async Task<string?> RemuxAsync(string path, string destination, bool deleteSource, IReadOnlyList<RecordingChapter>? chapters)
+	private async Task<PostProcessFailure?> RemuxAsync(string path, string destination, bool deleteSource, IReadOnlyList<RecordingChapter>? chapters)
 	{
 		Task<BackgroundTaskSnapshot> remux = await remuxQueue.QueueRemuxAsync(path, destination, deleteSource, chapters);
-		return await remux is { Status: BackgroundTaskStatus.Failed } failed ? failed.Failure?.DisplayText ?? string.Empty : null;
+		return await remux is { Status: BackgroundTaskStatus.Failed } failed ? new PostProcessFailure.RemuxFailed(failed.Failure) : null;
 	}
 
 	private async Task<DanmakuFile?> ReadDanmakuAsync(string path)
@@ -193,7 +193,7 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 	}
 
 	// 转换后的文件已经能正常播放，改不了名也不算失败
-	private async Task<string?> ConvertInPlaceAsync(string path, string destination, IReadOnlyList<RecordingChapter> chapters)
+	private async Task<PostProcessFailure?> ConvertInPlaceAsync(string path, string destination, IReadOnlyList<RecordingChapter> chapters)
 	{
 		Mp4ConversionResult result = await mp4Converter.ConvertToMp4InPlaceAsync(path, chapters);
 
@@ -201,7 +201,7 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 		{
 			case Mp4ConversionResult.Rejected { Reason: var reason }:
 				LogInPlaceConversionRejected(logger, path, reason);
-				return AppLanguage.Current.InPlaceConversionRejected.ToString(reason);
+				return new PostProcessFailure.InPlaceConversionRejected(reason);
 			case Mp4ConversionResult.AlreadyPlain:
 				return null;
 			case Mp4ConversionResult.Converted { WrittenBytes: var written, DroppedSamples: var dropped, RetimedSamples: var retimed }:

@@ -1,3 +1,4 @@
+using BilibiliLiveRecordDownLoader.Application.Contracts.Recording;
 using BilibiliLiveRecordDownLoader.Application.Danmaku;
 using BilibiliLiveRecordDownLoader.Application.Media;
 using BilibiliLiveRecordDownLoader.Application.Recording;
@@ -74,9 +75,11 @@ public sealed class RecordingPostProcessorTest
 		await Create(new QueuedRemuxes(BackgroundTaskStatus.Failed, new BackgroundTaskFailure.Other("Invalid data found")), notifications).ProcessAsync(path, CreateProfile(directory), Streamer, null, NoDanmaku);
 
 		ShownNotification shown = await Assert.That(notifications.Shown).HasSingleItem();
+		IAppNotification sent = await Assert.That(notifications.Sent).HasSingleItem();
 
 		using (Assert.Multiple())
 		{
+			await Assert.That(sent).IsEqualTo(new RecordingNotification.PostProcessFailed(Streamer, Path.GetFileName(path), new PostProcessFailure.RemuxFailed(new BackgroundTaskFailure.Other("Invalid data found"))));
 			await Assert.That(shown.Title).Contains(Streamer);
 			await Assert.That(shown.Message).Contains(Path.GetFileName(path)).And.Contains("Invalid data found");
 			await Assert.That(shown.Type).IsEqualTo(AppNotificationType.Error);
@@ -93,7 +96,33 @@ public sealed class RecordingPostProcessorTest
 		await Create(new QueuedRemuxes(BackgroundTaskStatus.Failed, new BackgroundTaskFailure.Media(new MediaFailure.FFmpegFailed(1, "muxer failed"))), notifications).ProcessAsync(path, CreateProfile(directory), Streamer, null, NoDanmaku);
 
 		ShownNotification shown = await Assert.That(notifications.Shown).HasSingleItem();
-		await Assert.That(shown.Message).IsEqualTo(AppLanguage.Current.PostProcessFailedMessage.ToString(Path.GetFileName(path), AppLanguage.Current.FFmpegFailed.ToString(1.ToString(AppLanguage.FormatCulture), "muxer failed")));
+		IAppNotification sent = await Assert.That(notifications.Sent).HasSingleItem();
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(sent).IsEqualTo(new RecordingNotification.PostProcessFailed(Streamer, Path.GetFileName(path), new PostProcessFailure.RemuxFailed(new BackgroundTaskFailure.Media(new MediaFailure.FFmpegFailed(1, "muxer failed")))));
+			await Assert.That(shown.Title).IsEqualTo(AppLanguage.Current.PostProcessFailed.ToString(Streamer));
+			await Assert.That(shown.Message).IsEqualTo(AppLanguage.Current.PostProcessFailedMessage.ToString(Path.GetFileName(path), AppLanguage.Current.FFmpegFailed.ToString(1.ToString(AppLanguage.FormatCulture), "muxer failed")));
+		}
+	}
+
+	[Test]
+	public async Task FailedConversionWithoutAReasonIsNotifiedWithAnEmptyReasonAsync()
+	{
+		using TestDirectory directory = new();
+		string path = CreateRecording(directory, RecordingRetention.MinimumLength);
+		RecordingNotifications notifications = new();
+
+		await Create(new QueuedRemuxes(BackgroundTaskStatus.Failed), notifications).ProcessAsync(path, CreateProfile(directory), Streamer, null, NoDanmaku);
+
+		ShownNotification shown = await Assert.That(notifications.Shown).HasSingleItem();
+		IAppNotification sent = await Assert.That(notifications.Sent).HasSingleItem();
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(sent).IsEqualTo(new RecordingNotification.PostProcessFailed(Streamer, Path.GetFileName(path), new PostProcessFailure.RemuxFailed(null)));
+			await Assert.That(shown.Message).IsEqualTo(AppLanguage.Current.PostProcessFailedMessage.ToString(Path.GetFileName(path), string.Empty));
+		}
 	}
 
 	[Test]
@@ -106,7 +135,13 @@ public sealed class RecordingPostProcessorTest
 		await Create(new QueuedRemuxes(new FileNotFoundException("FFmpeg is missing")), notifications).ProcessAsync(path, CreateProfile(directory), Streamer, null, NoDanmaku);
 
 		ShownNotification shown = await Assert.That(notifications.Shown).HasSingleItem();
-		await Assert.That(shown.Message).Contains("FFmpeg is missing");
+		IAppNotification sent = await Assert.That(notifications.Sent).HasSingleItem();
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(sent).IsEqualTo(new RecordingNotification.PostProcessFailed(Streamer, Path.GetFileName(path), new PostProcessFailure.Other("FFmpeg is missing")));
+			await Assert.That(shown.Message).Contains("FFmpeg is missing");
+		}
 	}
 
 	[Test]
@@ -258,9 +293,11 @@ public sealed class RecordingPostProcessorTest
 		await Create(new RecordingMediaTools(), notifications).ProcessAsync(path, CreateProfile(directory), Streamer, null, NoDanmaku);
 
 		ShownNotification shown = await Assert.That(notifications.Shown).HasSingleItem();
+		IAppNotification sent = await Assert.That(notifications.Sent).HasSingleItem();
 
 		using (Assert.Multiple())
 		{
+			await Assert.That(sent).IsEqualTo(new RecordingNotification.PostProcessFailed(Streamer, Path.GetFileName(path), new PostProcessFailure.InPlaceConversionRejected("encrypted content")));
 			await Assert.That(shown.Message).Contains(Path.GetFileName(path)).And.Contains(AppLanguage.Current.InPlaceConversionRejected.ToString("encrypted content"));
 			await Assert.That(await File.ReadAllBytesAsync(path, cancellationToken)).IsEquivalentTo(original, CollectionOrdering.Matching);
 			await Assert.That(File.Exists(directory.Combine(Stem + ".mp4"))).IsFalse();
