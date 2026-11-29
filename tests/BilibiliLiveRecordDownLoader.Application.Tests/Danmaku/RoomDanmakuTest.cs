@@ -983,7 +983,6 @@ public sealed class RoomDanmakuTest : IDisposable
 		}
 	}
 
-	// 没设置的钩子按真实文件处理
 	private sealed class HookedDanmakuFiles(TimeProvider timeProvider) : IDanmakuFileStore
 	{
 		private readonly DanmakuFileStore _files = new(timeProvider);

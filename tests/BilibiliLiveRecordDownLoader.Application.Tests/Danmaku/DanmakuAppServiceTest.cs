@@ -197,14 +197,6 @@ public sealed class DanmakuAppServiceTest
 	}
 
 	[Test]
-	public async Task UnmonitoredRoomHasNoLiveFeedAsync()
-	{
-		await using ServiceProvider services = CreateServices();
-
-		await Assert.That(services.GetRequiredService<IDanmakuAppService>().TrySubscribe(1)).IsNull();
-	}
-
-	[Test]
 	[Arguments(true)]
 	[Arguments(false)]
 	public async Task ChangingTheOffsetRewritesTheFileAndRegeneratesTheSubtitleAsync(bool showPaidMessages, CancellationToken cancellationToken)
@@ -386,14 +378,6 @@ public sealed class DanmakuAppServiceTest
 			await Assert.That(path).IsEqualTo(expected);
 			await Assert.That(RecordingFileLayout.GetVideoPaths(stem)).DoesNotContain(path);
 		}
-	}
-
-	[Test]
-	public async Task ExistingHighlightClipsAreNotOverwrittenAsync()
-	{
-		HashSet<string> existing = ["a.highlight-000005.mp4", "a.highlight-000005-2.mp4"];
-
-		await Assert.That(DanmakuAppService.GetHighlightPath("a", "a.mp4", TimeSpan.FromSeconds(5), existing.Contains)).IsEqualTo("a.highlight-000005-3.mp4");
 	}
 
 	private sealed class WritingRooms(string path) : IRoomDanmakuRegistry

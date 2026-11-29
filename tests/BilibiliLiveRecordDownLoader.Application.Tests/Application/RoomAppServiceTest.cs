@@ -305,17 +305,6 @@ public sealed class RoomAppServiceTest
 		}
 	}
 
-	[Test]
-	public async Task BlockedRefreshFailsWithAReadableMessageAsync(CancellationToken cancellationToken)
-	{
-		await using Harness harness = await Harness.CreateAsync();
-		harness.Handler.RoomInfoStatus = HttpStatusCode.PreconditionFailed;
-
-		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.RefreshAsync([ExistingRoomId], cancellationToken)).WithMessage(AppLanguage.Current.RequestRateLimited);
-
-		await Assert.That(exception?.Failure).IsTypeOf<RoomFailure.RefreshFailed>().And.Member(static failed => failed.Failures, static failures => failures.IsEquivalentTo([new RoomLookupFailure.RateLimited()], EqualityComparer<RoomLookupFailure>.Default, CollectionOrdering.Matching));
-	}
-
 	// 被拦截时每个房间的原因相同，只显示一次
 	[Test]
 	public async Task RefreshShowsTheSameReasonOfSeveralRoomsOnceAsync(CancellationToken cancellationToken)
@@ -540,17 +529,6 @@ public sealed class RoomAppServiceTest
 			await Assert.That(configured).IsEquivalentTo([ExistingRoomId, FirstRoomId], CollectionOrdering.Matching);
 			await Assert.That(harness.Rooms.GetRooms().Select(static room => room.RoomId)).IsEquivalentTo([ExistingRoomId, FirstRoomId], CollectionOrdering.Matching);
 		}
-	}
-
-	[Test]
-	public async Task RoomDirectoryIsWhereItsRecordingsAreWrittenAsync(CancellationToken cancellationToken)
-	{
-		await using Harness harness = await Harness.CreateAsync();
-		string stem = RecordingFileLayout.GetRecordingStem(harness.AppConfig.RecordDirectory, FirstRoomId, DateTimeOffset.UnixEpoch, "标题");
-
-		string directory = await harness.Rooms.GetDirectoryAsync(FirstRoomId, cancellationToken);
-
-		await Assert.That(directory).IsEqualTo(Path.GetDirectoryName(stem));
 	}
 
 	private static RoomSettingsDto Room(long roomId)

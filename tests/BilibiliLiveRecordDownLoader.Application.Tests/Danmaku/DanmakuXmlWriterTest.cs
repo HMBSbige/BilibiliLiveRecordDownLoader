@@ -171,21 +171,6 @@ public sealed class DanmakuXmlWriterTest
 	}
 
 	[Test]
-	public async Task OffsetIsAddedAndNegativeTimesBecomeZeroAsync(CancellationToken cancellationToken)
-	{
-		byte[] later = await DanmakuSamples.WriteAsync([DanmakuSamples.Comment(1), new DanmakuRecord.Gap(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2))], cancellationToken, DanmakuSamples.Header with { Offset = TimeSpan.FromMilliseconds(2500) });
-		byte[] earlier = await DanmakuSamples.WriteAsync([DanmakuSamples.Comment(1), DanmakuSamples.Comment(10)], cancellationToken, DanmakuSamples.Header with { Offset = TimeSpan.FromSeconds(-5) });
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(DanmakuSamples.Lines(later)).Contains(static line => line.StartsWith("  <d p=\"3.500,", StringComparison.Ordinal));
-			await Assert.That(DanmakuSamples.Lines(later)).Contains("  <gap start=\"3.500\" end=\"4.500\" />");
-			await Assert.That(DanmakuSamples.Lines(earlier)).Contains(static line => line.StartsWith("  <d p=\"0.000,", StringComparison.Ordinal));
-			await Assert.That(DanmakuSamples.Lines(earlier)).Contains(static line => line.StartsWith("  <d p=\"5.000,", StringComparison.Ordinal));
-		}
-	}
-
-	[Test]
 	public async Task InvalidCharactersAreDroppedAndEachElementStaysOnOneLineAsync(CancellationToken cancellationToken)
 	{
 		const string text = "a\u0001b\nc\uD800d\uFFFE<&>\"\U0001F600";

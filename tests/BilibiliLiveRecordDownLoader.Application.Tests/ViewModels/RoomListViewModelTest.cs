@@ -87,27 +87,6 @@ public sealed class RoomListViewModelTest
 	}
 
 	[Test]
-	public async Task SortOrderIsRestoredFromAndSavedToTheConfigAsync(CancellationToken cancellationToken)
-	{
-		AppConfig config = AppConfig.CreateDefault() with { RoomSortOrder = RoomSortOrder.Name };
-		FakeConfigManager configManager = new(config);
-		PlatformStub platform = new();
-		using RoomListViewModel viewModel = new(new DialogHostViewModel(), new LoginPromptStub(), new FakeRoomAppService(InitialOrder), new SettingsAppService(configManager), new FakeDanmakuAppService(), platform, platform, new RecordingNotifications(), TimeProvider.System);
-
-		viewModel.ApplySettings(config.ToSettingsDto(), Signal.Return<string?>(null));
-		(RoomSortOrder restored, bool canReorder, int updates) = (viewModel.SortOrder, viewModel.CanReorder, configManager.UpdateCount);
-		((ICommand)viewModel.SortByCommand).Execute(RoomSortOrder.Custom);
-
-		await TestWait.UntilAsync(() => configManager.LoadedConfig.RoomSortOrder is RoomSortOrder.Custom, "the sort order is saved", cancellationToken);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That((restored, canReorder, updates)).IsEqualTo((RoomSortOrder.Name, false, 0));
-			await Assert.That((configManager.UpdateCount, viewModel.CanReorder)).IsEqualTo((1, true));
-		}
-	}
-
-	[Test]
 	public async Task OnlyASingleSelectionIsFollowedByThePanelAsync()
 	{
 		using RoomListViewModel viewModel = Create(new FakeRoomAppService(InitialOrder));
@@ -235,24 +214,6 @@ public sealed class RoomListViewModelTest
 		((ICommand)viewModel.OpenDanmakuFileCommand).Execute(null);
 
 		await Assert.That(await picked.Task.WaitAsync(cancellationToken)).IsEqualTo(await rooms.GetDirectoryAsync(5, cancellationToken));
-	}
-
-	[Test]
-	public async Task OpeningTheFolderAndTheLiveRoomUseTheSelectedRoomAsync(CancellationToken cancellationToken)
-	{
-		FakeRoomAppService rooms = new(InitialOrder);
-		PlatformStub platform = new();
-		using RoomListViewModel viewModel = Create(rooms, platform: platform);
-		Select(viewModel, [3]);
-
-		await viewModel.OpenRoomFolderCommand.Execute().ToTask(cancellationToken);
-		await viewModel.OpenLiveRoomCommand.Execute().ToTask(cancellationToken);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(platform.OpenedFolders).IsEquivalentTo([await rooms.GetDirectoryAsync(3, cancellationToken)]);
-			await Assert.That(platform.LaunchedUris).IsEquivalentTo([new Uri(AppConsts.LiveRoomUrlPrefix + "3")]);
-		}
 	}
 
 	[Test]

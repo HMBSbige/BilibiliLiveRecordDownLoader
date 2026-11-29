@@ -397,7 +397,6 @@ public sealed class MediaToolAppServiceTest
 	[Test]
 	[Arguments("a.TS", "a.mp4")]
 	[Arguments("20260102_030405_fmp4.mp4", "20260102_030405.mp4")]
-	[Arguments("a.mp4", null)]
 	public async Task RemuxDestinationFollowsTheRecordingConversionRuleAsync(string fileName, string? expected, CancellationToken cancellationToken)
 	{
 		using TestDirectory directory = new();

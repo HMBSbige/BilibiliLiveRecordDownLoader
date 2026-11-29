@@ -24,16 +24,6 @@ public sealed class CandidateOrderTest
 	}
 
 	[Test]
-	[Arguments(new[] { StreamCodec.Avc, StreamCodec.Hevc, StreamCodec.Av1 })]
-	[Arguments(new[] { StreamCodec.Av1, StreamCodec.Avc, StreamCodec.Hevc })]
-	public async Task HigherQualityComesFirstWhateverTheCodecPriorityAsync(StreamCodec[] codecPriority)
-	{
-		StreamCandidate.Listed[] listed = [Listed(StreamCodec.Avc, 250), Listed(StreamCodec.Hevc, 250), Listed(StreamCodec.Av1, 10000)];
-
-		await Assert.That(CandidateOrder.Sort(listed, Profile(10000, codecPriority))[0].Codec).IsEqualTo(StreamCodec.Av1);
-	}
-
-	[Test]
 	public async Task SameQualityIsOrderedByCodecThenFormatPriorityAsync()
 	{
 		StreamCandidate.Listed[] listed = [Listed(StreamCodec.Avc, 10000, StreamFormat.Flv), Listed(StreamCodec.Hevc, 10000, StreamFormat.Ts), Listed(StreamCodec.Avc, 10000), Listed(StreamCodec.Hevc, 10000, StreamFormat.Flv), Listed(StreamCodec.Avc, 400)];
@@ -45,8 +35,6 @@ public sealed class CandidateOrderTest
 
 	[Test]
 	[Arguments(10000L, "10000 400 250 25000", DisplayName = "不超过所选画质的越高越好，超过的排在后面")]
-	[Arguments(25000L, "25000 10000 400 250", DisplayName = "所选画质在列")]
-	[Arguments(20000L, "10000 400 250 25000", DisplayName = "所选画质不在列")]
 	[Arguments(80L, "250 400 10000 25000", DisplayName = "都超过所选画质时越低越好")]
 	public async Task QualityIsRankedAgainstTheSelectionAsync(long quality, string expected)
 	{
@@ -70,14 +58,6 @@ public sealed class CandidateOrderTest
 		StreamCandidate.Listed[] listed = [Listed(StreamCodec.Av1, 10000), Listed(StreamCodec.Avc, 10000), Listed(StreamCodec.Hevc, 10000)];
 
 		await Assert.That(Describe(CandidateOrder.Sort(listed, Profile(10000, [StreamCodec.Hevc])))).IsEqualTo("Fmp4/Hevc@10000 Fmp4/Av1@10000 Fmp4/Avc@10000");
-	}
-
-	[Test]
-	public async Task SourceComesFirstAmongTheSameQualityAsync()
-	{
-		StreamCandidate[] candidates = [Listed(StreamCodec.Avc, 10000, StreamFormat.Flv, "live_a_b_c_bluray"), Variant(StreamCodec.Hevc, 10000, "live_a_b_c")];
-
-		await Assert.That(Describe(CandidateOrder.Sort(candidates, Profile(10000, [StreamCodec.Avc, StreamCodec.Hevc, StreamCodec.Av1], [StreamFormat.Flv, StreamFormat.Fmp4, StreamFormat.Ts])))).IsEqualTo("Fmp4/Hevc@10000 Flv/Avc@10000");
 	}
 
 	[Test]

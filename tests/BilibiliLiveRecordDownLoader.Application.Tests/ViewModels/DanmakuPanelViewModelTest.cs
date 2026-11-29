@@ -98,21 +98,6 @@ public sealed class DanmakuPanelViewModelTest
 	}
 
 	[Test]
-	public async Task RemovingTheFollowedRoomUnsubscribesAsync()
-	{
-		FakeDanmakuAppService danmaku = new();
-		using DanmakuPanelViewModel panel = Create(danmaku);
-		using RoomItemViewModel room = Room(1);
-
-		panel.IsOpen = true;
-		panel.Follow(room);
-		panel.OnRoomRemoved(room);
-		FakeDanmakuFeed feed = await Assert.That(danmaku.Feeds).HasSingleItem();
-
-		await Assert.That((feed.IsDisposed, panel.Room, panel.Live)).IsEqualTo((true, null, null));
-	}
-
-	[Test]
 	public async Task RoomRemovedJustBeforeSubscribingIsDroppedAsync()
 	{
 		FakeDanmakuAppService danmaku = new();

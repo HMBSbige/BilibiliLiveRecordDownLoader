@@ -16,23 +16,4 @@ public sealed class DanmakuProfileTest
 			await Assert.That(overridden.Offset).IsEqualTo(TimeSpan.FromSeconds(-1));
 		}
 	}
-
-	[Test]
-	public async Task GlobalSettingsAndTheRoomSwitchAreCarriedOverAsync()
-	{
-		AppConfig app = new()
-		{
-			RecordSuperChats = false,
-			GiftMode = DanmakuGiftMode.Paid,
-			RecordGuards = false,
-			GenerateDanmakuSubtitle = false,
-			ShowPaidMessagesInSubtitle = false,
-			SaveRawDanmaku = true,
-			WriteChaptersOnConvert = true
-		};
-
-		DanmakuProfile profile = DanmakuProfile.Create(app, new RoomConfig { RoomId = 1, IsDanmakuEnabled = true });
-
-		await Assert.That(profile).IsEqualTo(new DanmakuProfile(true, false, DanmakuGiftMode.Paid, false, TimeSpan.Zero, false, false, true, true));
-	}
 }

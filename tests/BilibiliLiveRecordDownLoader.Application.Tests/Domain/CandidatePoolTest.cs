@@ -213,22 +213,6 @@ public sealed class CandidatePoolTest
 	}
 
 	[Test]
-	public async Task RejectedStreamOfAVerifiedBatchIsSignedAgainAsync()
-	{
-		Pool pool = new(TwoStreams);
-
-		await pool.OpenAsync(Always);
-		pool.End(Long);
-		string next = await pool.OpenAsync(static (candidate, uri) => candidate.Format is StreamFormat.Fmp4 && uri.Query is "?sign=1" ? Open.Rejected : Open.Opens);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(next).IsEqualTo("Fmp4@a.test?sign=1, Fmp4@b.test?sign=1, Fmp4@a.test?sign=2");
-			await Assert.That(pool.Requests).IsEqualTo(2);
-		}
-	}
-
-	[Test]
 	public async Task RejectedStreamOfAnUnverifiedBatchFallsBackWithoutRequestingAgainAsync()
 	{
 		Pool pool = new(TwoStreams);

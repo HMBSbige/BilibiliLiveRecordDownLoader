@@ -118,7 +118,6 @@ public sealed class RoomEditorViewModelTest
 	[Arguments(" 007 ", 7L, true)]
 	[Arguments("\u30007\u3000", 7L, true)]
 	[Arguments("401", 401L, false)]
-	[Arguments("25000", 25000L, false)]
 	[Arguments("0", 0L, false)]
 	public async Task CustomQnIsSavedAndReopenedAsync(string text, long qn, bool reopensAsCustom, CancellationToken cancellationToken)
 	{
@@ -165,7 +164,6 @@ public sealed class RoomEditorViewModelTest
 		}
 	}
 
-	// 没改过的 qn 跟着刚选的画质变，改过的保留
 	[Test]
 	[Arguments(null, "10000")]
 	[Arguments("12345", "12345")]

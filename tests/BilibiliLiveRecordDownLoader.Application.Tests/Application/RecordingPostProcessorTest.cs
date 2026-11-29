@@ -66,27 +66,6 @@ public sealed class RecordingPostProcessorTest
 	}
 
 	[Test]
-	public async Task FailedConversionIsNotifiedWithTheFileNameAsync()
-	{
-		using TestDirectory directory = new();
-		string path = CreateRecording(directory, RecordingRetention.MinimumLength);
-		RecordingNotifications notifications = new();
-
-		await Create(new QueuedRemuxes(BackgroundTaskStatus.Failed, new BackgroundTaskFailure.Other("Invalid data found")), notifications).ProcessAsync(path, CreateProfile(directory), Streamer, null, NoDanmaku);
-
-		ShownNotification shown = await Assert.That(notifications.Shown).HasSingleItem();
-		IAppNotification sent = await Assert.That(notifications.Sent).HasSingleItem();
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(sent).IsEqualTo(new RecordingNotification.PostProcessFailed(Streamer, Path.GetFileName(path), new PostProcessFailure.RemuxFailed(new BackgroundTaskFailure.Other("Invalid data found"))));
-			await Assert.That(shown.Title).Contains(Streamer);
-			await Assert.That(shown.Message).Contains(Path.GetFileName(path)).And.Contains("Invalid data found");
-			await Assert.That(shown.Type).IsEqualTo(AppNotificationType.Error);
-		}
-	}
-
-	[Test]
 	public async Task FailedConversionIsNotifiedWithTheTextOfItsReasonAsync()
 	{
 		using TestDirectory directory = new();

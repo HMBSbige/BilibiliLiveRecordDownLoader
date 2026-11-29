@@ -68,7 +68,6 @@ internal static class HybridSamples
 			}
 		}
 
-		// 先按 data_offset 为 0 算出 moof 的大小，再回填
 		int moofSize = BuildMovieFragment(sequence, runs, new int[runs.Length]).Length;
 		int[] offsets = [.. runs.Select((run, index) => run.DataOffset ?? moofSize + 8 + dataStarts[index])];
 		return [.. BuildMovieFragment(sequence, runs, offsets), .. Box("mdat", [.. data])];

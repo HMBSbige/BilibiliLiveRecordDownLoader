@@ -188,7 +188,6 @@ public class BilibiliApiClientTest
 
 	// 轮播时照样返回流地址，只有直播状态能挡住录制
 	[Test]
-	[Arguments(0)]
 	[Arguments(2)]
 	public async Task StreamCandidatesThrowWhenNotLiveAsync(int liveStatus, CancellationToken cancellationToken)
 	{

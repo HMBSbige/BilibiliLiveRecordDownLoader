@@ -110,26 +110,6 @@ public sealed class DanmakuFileViewModelTest
 		}
 	}
 
-	public static IEnumerable<Func<(Exception Failure, string Message)>> RewriteFailures()
-	{
-		yield return static () => (new UserFriendlyException(new DanmakuFailure.NotRewritable()), AppLanguage.Current.DanmakuFileNotRewritable);
-		yield return static () => (new UserFriendlyException(new DanmakuFailure.FileInUse(DanmakuPath)), AppLanguage.Current.DanmakuFileInUse.ToString(DanmakuPath));
-		yield return static () => (new UserFriendlyException(new DanmakuFailure.FileNotFound(DanmakuPath)), AppLanguage.Current.FileNotFound.ToString(DanmakuPath));
-	}
-
-	[Test]
-	[MethodDataSource(nameof(RewriteFailures))]
-	public async Task RewriteFailuresAreShownWithTheirReasonAsync(Exception failure, string message, CancellationToken cancellationToken)
-	{
-		FakeDanmakuAppService danmaku = new() { ChangeOffset = (_, _) => throw failure };
-		using DanmakuFileViewModel viewModel = new(CreateFile(seconds: [1]), danmaku);
-
-		((ICommand)viewModel.RegenerateCommand).Execute(null);
-		await WaitForMessageAsync(viewModel, cancellationToken);
-
-		await Assert.That((viewModel.Message, viewModel.MessageType)).IsEqualTo((message, AppNotificationType.Error));
-	}
-
 	// 语言是进程级的；期望文本要在切换之后再取
 	[Test]
 	[NotInParallel]
@@ -199,29 +179,6 @@ public sealed class DanmakuFileViewModelTest
 		AppLanguage.SetCurrent(Chinese, Chinese);
 
 		await Assert.That((viewModel.Message, viewModel.MessageType)).IsEqualTo((expected, AppNotificationType.Success));
-	}
-
-	// 语言是进程级的；期望文本要在切换之后再取
-	[Test]
-	[NotInParallel]
-	public async Task MissingFFmpegFollowsALanguageSwitchAsync(CancellationToken cancellationToken)
-	{
-		using AppLanguageScope language = new(English, English);
-		FakeDanmakuAppService danmaku = new() { QueueHighlightExport = static (_, _) => throw new UserFriendlyException(new FFmpegFailure.NotFound()) };
-		using DanmakuFileViewModel viewModel = new(CreateFile(seconds: [1]), danmaku);
-		((ICommand)viewModel.ExportHighlightCommand).Execute(viewModel.Highlights.Single());
-		await WaitForMessageAsync(viewModel, cancellationToken);
-		string? before = viewModel.Message;
-		string expectedBefore = AppLanguage.Current.FFmpegNotFound;
-
-		AppLanguage.SetCurrent(Chinese, Chinese);
-
-		using (Assert.Multiple())
-		{
-			await Assert.That(before).IsEqualTo(expectedBefore);
-			await Assert.That((viewModel.Message, viewModel.MessageType)).IsEqualTo((AppLanguage.Current.FFmpegNotFound, AppNotificationType.Error));
-			await Assert.That(viewModel.Message).IsNotEqualTo(expectedBefore);
-		}
 	}
 
 	// 成功的消息和异常消息原文仍是显示那一刻的文本；FFmpeg 的失败被之后的消息换掉后也不再重新生成

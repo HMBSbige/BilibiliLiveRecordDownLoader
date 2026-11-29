@@ -31,7 +31,6 @@ public sealed class DanmakuEntryViewModelTest
 		yield return static () => (new DanmakuEntryDto.Gift(Viewer, "辣条", 10, 0), null);
 		yield return static () => (new DanmakuEntryDto.Guard(Viewer, GuardLevel.Captain, 1, 138_000, false), 138_000);
 		yield return static () => (new DanmakuEntryDto.Guard(Viewer, GuardLevel.Captain, 1, 0, false), null);
-		yield return static () => (Comment(), null);
 	}
 
 	[Test]

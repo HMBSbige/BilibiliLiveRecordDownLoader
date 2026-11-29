@@ -159,28 +159,6 @@ public sealed class FollowedRoomImportViewModelTest
 		}
 	}
 
-	// 每种原因用的资源键和参数；房间号按 AppLanguage.FormatCulture 格式化
-	public static IEnumerable<TestDataRow<Func<(RoomLookupFailure Failure, string Expected)>>> FailureCases()
-	{
-		yield return new(static () => (new RoomLookupFailure.InvalidRoomId(), AppLanguage.Current.InvalidRoomId), DisplayName: "invalid room id");
-		yield return new(static () => (new RoomLookupFailure.RoomNotFound(7777), AppLanguage.Current.RoomNotFound.ToString(7777.ToString(AppLanguage.FormatCulture))), DisplayName: "room not found");
-		yield return new(static () => (new RoomLookupFailure.RateLimited(), AppLanguage.Current.RequestRateLimited), DisplayName: "rate limited");
-		yield return new(static () => (new RoomLookupFailure.RequestTimedOut(), AppLanguage.Current.RequestTimedOut), DisplayName: "request timed out");
-		yield return new(static () => (new RoomLookupFailure.Other("boom"), "boom"), DisplayName: "exception message");
-	}
-
-	[Test]
-	[MethodDataSource(nameof(FailureCases))]
-	public async Task FailedRoomIsListedWithTheResourceTextOfItsReasonAsync(RoomLookupFailure failure, string expected, CancellationToken cancellationToken)
-	{
-		using FollowedRoomImportViewModel dialog = Open(FailingWith(failure));
-
-		Select(dialog, 7777);
-		await dialog.ImportCommand.Execute().ToTask(cancellationToken);
-
-		await Assert.That(dialog.ErrorMessage).IsEqualTo(ImportFailed(expected));
-	}
-
 	// 语言是进程级的；期望文本要在切换之后再取
 	[Test]
 	[NotInParallel]

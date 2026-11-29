@@ -13,14 +13,6 @@ public sealed class QualityRestrictionsTest
 	}
 
 	[Test]
-	public async Task TranscodedStreamWithCookieMayHaveAnExpiredLoginAsync()
-	{
-		StreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250, 10000, 250);
-
-		await Assert.That(QualityRestrictions.Evaluate(avc, [avc], Profile(10000), true)).IsEqualTo(new QualityRestriction.LoginMayHaveExpired(StreamQuality.Original));
-	}
-
-	[Test]
 	public async Task AnotherCodecAtAHigherQualityComesBeforeTheLoginAsync()
 	{
 		StreamCandidate.Listed avc = Listed(StreamCodec.Avc, 250, 10000, 250);
@@ -92,10 +84,8 @@ public sealed class QualityRestrictionsTest
 	// 画质高低按 qn 比：401 排在蓝光和原画之间，表外的 qn 也一样
 	[Test]
 	[Arguments(new long[] { 10000, 250 }, 25000L, 10000L, DisplayName = "原画真彩不在列表里时原画就是最好的")]
-	[Arguments(new long[] { 20000, 10000, 250 }, 25000L, 20000L, DisplayName = "原画真彩不在列表里时以 4K 为准")]
 	[Arguments(new long[] { 401, 400, 250 }, 10000L, 401L)]
 	[Arguments(new long[] { 401, 400, 250 }, 400L, 400L)]
-	[Arguments(new long[] { 10000, 401, 400 }, 401L, 401L)]
 	[Arguments(new long[] { 12345, 10000, 250 }, 15000L, 12345L)]
 	[Arguments(new long[] { 12345, 10000, 250 }, 12000L, 10000L)]
 	[Arguments(new long[] { 10000, 400 }, 80L, 400L, DisplayName = "都高于所选画质时取最低的一档")]

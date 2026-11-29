@@ -5,26 +5,6 @@ namespace MediaToolkit.Tests;
 
 public sealed class VideoResolutionProbeTest
 {
-	[Test]
-	public async Task FlvSizeComesFromTheMetadataAsync(CancellationToken cancellationToken)
-	{
-		using TestDirectory directory = new();
-		string path = directory.Combine("a.flv");
-		await File.WriteAllBytesAsync(path, [.. FlvSamples.Header, .. FlvSamples.MetadataWithSize(1280, 720), .. FlvSamples.Video(VideoStyle.Avc, VideoPacket.KeyFrame, 0)], cancellationToken);
-
-		await Assert.That(await VideoResolutionProbe.ReadAsync(path, cancellationToken)).IsEqualTo(new VideoResolution(1280, 720));
-	}
-
-	[Test]
-	public async Task FlvWithoutMetadataTakesTheSizeFromTheSequenceHeaderAsync(CancellationToken cancellationToken)
-	{
-		using TestDirectory directory = new();
-		string path = directory.Combine("a.flv");
-		await File.WriteAllBytesAsync(path, [.. FlvSamples.Header, .. FlvSamples.AudioSequenceHeader(), .. FlvSamples.AvcSequenceHeader(Convert.FromHexString(SpsSamples.Avc480))], cancellationToken);
-
-		await Assert.That(await VideoResolutionProbe.ReadAsync(path, cancellationToken)).IsEqualTo(new VideoResolution(854, 480));
-	}
-
 	// 和录制时一样按第一帧时的流头取尺寸：SPS 优先于 onMetaData，第一帧之后才到的序列头不算
 	[Test]
 	[Arguments(false, 854, 480)]

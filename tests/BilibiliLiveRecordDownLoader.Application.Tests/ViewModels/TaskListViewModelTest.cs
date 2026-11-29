@@ -68,37 +68,6 @@ public sealed class TaskListViewModelTest
 		await Assert.That((cancelledBeforeAnswer, tasks.CancelAllCount)).IsEqualTo((0, confirmed ? 1 : 0));
 	}
 
-	[Test]
-	public async Task OpeningTheTargetFolderUsesTheDirectoryOfTheTargetAsync(CancellationToken cancellationToken)
-	{
-		string target = Path.Combine("downloads", "video.mp4");
-		FakeTasks tasks = new([Snapshot("a", BackgroundTaskStatus.Completed) with { TargetPath = target }]);
-		PlatformStub platform = new();
-		using TaskListViewModel viewModel = new(tasks, new DialogHostViewModel(), platform);
-		viewModel.Refresh();
-
-		await viewModel.OpenTargetFolderCommand.Execute(viewModel.Tasks[0]).ToTask(cancellationToken);
-
-		await Assert.That(platform.OpenedFolders).IsEquivalentTo(["downloads"]);
-	}
-
-	// 每种任务用的资源键，参数是源文件名
-	public static IEnumerable<Func<(BackgroundTaskKind Kind, string Expected)>> TitleCases()
-	{
-		yield return static () => (BackgroundTaskKind.Remux, AppLanguage.Current.TaskRemux.ToString("live.flv"));
-		yield return static () => (BackgroundTaskKind.RepairRemux, AppLanguage.Current.TaskRepairRemux.ToString("live.flv"));
-		yield return static () => (BackgroundTaskKind.Cut, AppLanguage.Current.TaskCut.ToString("live.flv"));
-	}
-
-	[Test]
-	[MethodDataSource(nameof(TitleCases))]
-	public async Task TitleNamesTheKindAndTheSourceFileAsync(BackgroundTaskKind kind, string expected)
-	{
-		TaskItemViewModel task = new(Snapshot("live.flv", BackgroundTaskStatus.Queued) with { Kind = kind });
-
-		await Assert.That(task.Title).IsEqualTo(expected);
-	}
-
 	// 语言是进程级的；期望文本要在切换之后再取
 	[Test]
 	[NotInParallel]

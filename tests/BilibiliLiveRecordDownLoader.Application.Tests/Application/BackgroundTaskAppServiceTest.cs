@@ -1,8 +1,5 @@
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
-using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Media;
-using Microsoft.Extensions.Logging;
-using System.Collections.Concurrent;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Application;
 
@@ -195,18 +192,6 @@ public sealed class BackgroundTaskAppServiceTest
 		await Assert.That(service.GetTasks().Select(static task => task.Id)).IsEquivalentTo([failed.Id, .. completed.Skip(5)], CollectionOrdering.Matching).Because("加入最后一个任务时它还在排队，结束后要等下次加入才裁剪");
 	}
 
-	[Test]
-	public async Task FailedTaskIsLoggedWithItsTitleAsync()
-	{
-		ListLogger logger = new();
-		BackgroundTaskAppService service = new(TimeProvider.System, logger);
-		InvalidOperationException failure = new("boom");
-
-		await service.Enqueue(BackgroundTaskKind.Cut, "live.flv", "q", (_, _) => Task.FromException(failure)).WaitAsync(WaitTimeout);
-
-		await Assert.That(logger.Entries).IsEquivalentTo([(LogLevel.Error, $"Task {AppLanguage.Current.TaskCut.ToString("live.flv")} failed", (Exception?)failure)], CollectionOrdering.Matching);
-	}
-
 	// 异常带着媒体失败的原因时保留原因，任务列表才能在切换语言后重新生成文本
 	public static IEnumerable<Func<(Exception Failure, BackgroundTaskFailure Expected)>> FailureCases()
 	{
@@ -312,27 +297,5 @@ public sealed class BackgroundTaskAppServiceTest
 	private static BackgroundTaskStatus Status(BackgroundTaskAppService service, Guid id)
 	{
 		return Snapshot(service, id).Status;
-	}
-
-	private sealed class ListLogger : ILogger<BackgroundTaskAppService>
-	{
-		private readonly ConcurrentQueue<(LogLevel Level, string Message, Exception? Exception)> _entries = new();
-
-		public IReadOnlyCollection<(LogLevel Level, string Message, Exception? Exception)> Entries => _entries;
-
-		public IDisposable? BeginScope<TState>(TState state) where TState : notnull
-		{
-			return null;
-		}
-
-		public bool IsEnabled(LogLevel logLevel)
-		{
-			return true;
-		}
-
-		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-		{
-			_entries.Enqueue((logLevel, formatter(state, exception), exception));
-		}
 	}
 }

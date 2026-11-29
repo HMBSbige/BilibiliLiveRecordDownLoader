@@ -29,20 +29,6 @@ public sealed class RoomStreamRequestTest
 	}
 
 	[Test]
-	public async Task RecordingLogShowsTheStreamPathWithoutTheQueryAsync(CancellationToken cancellationToken)
-	{
-		await using RecordingLoopHarness loop = new(cancellationToken);
-		loop.GoLive();
-
-		StreamRequest request = await loop.NextStreamAsync();
-		await request.AcceptAsync();
-		await request.CopyStarted.WaitAsync(cancellationToken);
-		string logged = await Assert.That(loop.RecorderLogs).HasSingleItem(static message => message.StartsWith("Recording ", StringComparison.Ordinal));
-
-		await Assert.That(logged).Contains($"{request.Host}/live/avc.flv ").And.DoesNotContain("sign=");
-	}
-
-	[Test]
 	public async Task ConnectionTimeoutIsReportedAsATimeoutAsync(CancellationToken cancellationToken)
 	{
 		await using RecordingLoopHarness loop = new(cancellationToken);

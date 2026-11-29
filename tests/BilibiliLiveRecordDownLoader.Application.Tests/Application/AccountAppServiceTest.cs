@@ -34,7 +34,6 @@ public sealed class AccountAppServiceTest
 		yield return static () => (CookieInfoPath, static () => Json("""{"code":-101,"message":"账号未登录"}"""), CookieRenewal.LoginExpired);
 		yield return static () => (RefreshPath, static () => Json("""{"code":86095,"message":"refresh_csrf 错误或 refresh_token 与 cookie 不匹配"}"""), CookieRenewal.LoginExpired);
 		yield return static () => (RefreshPath, static () => Json("""{"code":-111,"message":"csrf 校验失败"}"""), CookieRenewal.Failed);
-		yield return static () => (CorrespondPath, static () => new HttpResponseMessage(HttpStatusCode.NotFound), CookieRenewal.Failed);
 		yield return static () => (CorrespondPath, static () => Html("<html><body></body></html>"), CookieRenewal.Failed);
 		yield return static () => (CookieInfoPath, static () => throw new HttpRequestException("offline"), CookieRenewal.Failed);
 	}

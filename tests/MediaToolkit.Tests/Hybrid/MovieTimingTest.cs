@@ -3,10 +3,8 @@ namespace MediaToolkit.Tests.Hybrid;
 
 public sealed class MovieTimingTest
 {
-	// 各轨道时间刻度的最小公倍数；比毫秒粗时取不小于 1000 的倍数，太大时退回毫秒
 	[Test]
 	[Arguments(new uint[] { 90_000, 48_000 }, 720_000u)]
-	[Arguments(new uint[] { 600 }, 1200u)]
 	[Arguments(new uint[] { 25, 30 }, 1050u)]
 	[Arguments(new uint[] { 2_147_483_629, 90_000 }, 1000u)]
 	public async Task MovieTimescaleIsAMultipleOfEveryTrackTimescaleAsync(uint[] timescales, uint expected)

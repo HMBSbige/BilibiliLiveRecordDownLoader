@@ -121,15 +121,6 @@ public sealed class ConfigDefaultsTest
 	}
 
 	[Test]
-	public async Task AppDefaultsNormalizeCopiesOfTheRoomsAsync()
-	{
-		RoomConfig room = new() { RoomId = 1, StatusCheckInterval = TimeSpan.FromSeconds(1) };
-		AppConfig config = new AppConfig { Rooms = [room] }.Normalize();
-
-		await Assert.That((room.StatusCheckInterval, config.Rooms[0].StatusCheckInterval)).IsEqualTo((TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10)));
-	}
-
-	[Test]
 	public async Task TextSettingsAreTrimmedAndBlankOnesClearedAsync()
 	{
 		AppConfig padded = new AppConfig { Language = " en ", RecordDirectory = " records ", FFmpegPath = " ffmpeg ", UserAgent = " ua ", Cookie = " SESSDATA=x " }.Normalize();

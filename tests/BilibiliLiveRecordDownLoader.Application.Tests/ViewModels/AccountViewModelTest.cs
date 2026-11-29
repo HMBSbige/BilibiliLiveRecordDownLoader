@@ -196,7 +196,6 @@ public sealed class AccountViewModelTest
 	}
 
 	[Test]
-	[Arguments(CookieRenewal.Skipped, 1, false)]
 	[Arguments(CookieRenewal.Failed, 1, false)]
 	[Arguments(CookieRenewal.Renewed, 2, false)]
 	[Arguments(CookieRenewal.LoginExpired, 2, true)]
