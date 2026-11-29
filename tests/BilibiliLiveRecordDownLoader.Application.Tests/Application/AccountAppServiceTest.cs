@@ -5,6 +5,7 @@ using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Accounts;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.Infrastructure.Bilibili;
+using BilibiliLiveRecordDownLoader.ViewModels.Dialogs;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
@@ -20,6 +21,9 @@ public sealed class AccountAppServiceTest
 	private const string RefreshPath = "/x/passport-login/web/cookie/refresh";
 	private const string ConfirmPath = "/x/passport-login/web/confirm/refresh";
 	private const string LogoutPath = "/login/exit/v2";
+
+	private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+	private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
 
 	private static readonly DateTimeOffset Now = new(2026, 11, 24, 0, 0, 0, TimeSpan.Zero);
 	private static readonly DateTimeOffset RenewedExpiry = new(2027, 5, 18, 10, 0, 0, TimeSpan.Zero);
@@ -43,6 +47,45 @@ public sealed class AccountAppServiceTest
 		AccountAppService accounts = Create(httpClient, new FakeConfigManager());
 
 		await Assert.ThrowsAsync<TimeoutException>(() => accounts.GetStatusAsync(cancellationToken)).WithMessage(AppLanguage.Current.RequestTimedOut);
+	}
+
+	[Test]
+	public async Task QrCodeRequestTimeoutIsReportedWithItsReasonAsync(CancellationToken cancellationToken)
+	{
+		using HttpClient httpClient = new(new HangingHandler());
+		httpClient.Timeout = TimeSpan.FromMilliseconds(100);
+		AccountAppService accounts = Create(httpClient, new FakeConfigManager());
+
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => accounts.CreateQrCodeLoginAsync(cancellationToken)).WithMessage(AppLanguage.Current.RequestTimedOut);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(exception?.Failure).IsEqualTo(new RequestFailure.TimedOut());
+			await Assert.That(exception?.InnerException).IsTypeOf<TimeoutException>().And.Member(static timeout => timeout.Message, static message => message.IsEqualTo(AppLanguage.Current.RequestTimedOut));
+		}
+	}
+
+	// 语言是进程级的；期望文本要在切换之后再取
+	[Test]
+	[NotInParallel]
+	public async Task QrCodeRequestTimeoutFollowsALanguageSwitchInTheLoginDialogAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		using HttpClient httpClient = new(new HangingHandler());
+		httpClient.Timeout = TimeSpan.FromMilliseconds(100);
+		using QrCodeLoginViewModel dialog = new(Create(httpClient, new FakeConfigManager()));
+		dialog.OnOpened();
+		await TestWait.UntilAsync(() => dialog.ErrorMessage is not null, "creating the QR code times out", cancellationToken);
+		string? before = dialog.ErrorMessage;
+		string expectedBefore = AppLanguage.Current.RequestTimedOut;
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(before).IsEqualTo(expectedBefore);
+			await Assert.That(dialog.ErrorMessage).IsEqualTo(AppLanguage.Current.RequestTimedOut).And.IsNotEqualTo(expectedBefore);
+		}
 	}
 
 	[Test]
@@ -307,6 +350,22 @@ public sealed class AccountAppServiceTest
 		AccountAppService accounts = new(accountApi, new FakeConfigManager(), time, NullLogger<AccountAppService>.Instance);
 
 		await Assert.ThrowsAsync<LivePlatformUnavailableException>(() => WatchAsync(accounts, time, cancellationToken)).WithMessage(AccountAppService.MaxConsecutivePollFailures.ToString(CultureInfo.InvariantCulture));
+	}
+
+	[Test]
+	public async Task TooManyConsecutivePollTimeoutsEndTheLoginWithTheReasonOfTheLastOneAsync(CancellationToken cancellationToken)
+	{
+		ScriptedAccountApi accountApi = new([.. Enumerable.Range(1, AccountAppService.MaxConsecutivePollFailures).Select(static attempt => (Func<QrCodeLoginResult>)(() => throw new TimeoutException(attempt.ToString(CultureInfo.InvariantCulture))))]);
+		FakeTimeProvider time = new(Now);
+		AccountAppService accounts = new(accountApi, new FakeConfigManager(), time, NullLogger<AccountAppService>.Instance);
+
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => WatchAsync(accounts, time, cancellationToken)).WithMessage(AppLanguage.Current.RequestTimedOut);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(exception?.Failure).IsEqualTo(new RequestFailure.TimedOut());
+			await Assert.That(exception?.InnerException).IsTypeOf<TimeoutException>().And.Member(static timeout => timeout.Message, static message => message.IsEqualTo(AccountAppService.MaxConsecutivePollFailures.ToString(CultureInfo.InvariantCulture)));
+		}
 	}
 
 	private static LivePlatformUnavailableException Unavailable(string message)

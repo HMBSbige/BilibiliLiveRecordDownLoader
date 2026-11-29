@@ -7,7 +7,6 @@ global using BilibiliLiveRecordDownLoader.Domain.Rooms;
 global using BilibiliLiveRecordDownLoader.Domain.Shared;
 global using BilibiliLiveRecordDownLoader.Domain.Shared.Configuration;
 global using BilibiliLiveRecordDownLoader.Domain.Shared.Danmaku;
-global using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 global using BilibiliLiveRecordDownLoader.Domain.Shared.Recording;
 global using BilibiliLiveRecordDownLoader.Domain.Shared.Rooms;
 global using BilibiliLiveRecordDownLoader.Domain.Storage;

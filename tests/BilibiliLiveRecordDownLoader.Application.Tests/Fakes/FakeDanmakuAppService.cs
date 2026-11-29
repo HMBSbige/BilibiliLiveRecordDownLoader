@@ -1,5 +1,4 @@
 using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
-using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using System.Collections.Concurrent;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
@@ -10,7 +9,7 @@ internal sealed class FakeDanmakuAppService : IDanmakuAppService
 
 	public HashSet<long> MissingRooms { get; } = [];
 
-	public Func<string, CancellationToken, Task<DanmakuFileDto>> OpenFile { get; set; } = static (path, _) => throw new UserFriendlyException(AppLanguage.Current.FileNotFound.ToString(path));
+	public Func<string, CancellationToken, Task<DanmakuFileDto>> OpenFile { get; set; } = static (path, _) => throw new UserFriendlyException(new DanmakuFailure.FileNotFound(path));
 
 	public Func<string, TimeSpan, DanmakuOffsetResult> ChangeOffset { get; set; } = static (_, _) => throw new NotSupportedException();
 

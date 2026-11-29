@@ -1,7 +1,9 @@
+using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
+
 namespace BilibiliLiveRecordDownLoader.Application.Contracts.Rooms;
 
 // 一条线路打不开或很快断开的原因
-public closed record EndpointFailure
+public closed record EndpointFailure : ILocalizedFailure
 {
 	public sealed record StreamEnded : EndpointFailure;
 
@@ -17,4 +19,14 @@ public closed record EndpointFailure
 
 	// Message 是异常消息原文
 	public sealed record Other(string Message) : EndpointFailure;
+
+	public string DisplayText => this switch
+	{
+		StreamEnded => AppLanguage.Current.RecordingStreamEnded,
+		StreamRestarted => AppLanguage.Current.RecordingStreamRestarted,
+		Idle idle => AppLanguage.Current.RecordingStreamIdle.ToString(idle.Timeout.TotalSeconds.ToString("0.#", AppLanguage.FormatCulture)),
+		TimedOut => AppLanguage.Current.RecordingConnectionTimedOut,
+		WriteFailed writeFailed => writeFailed.Failure.DisplayText,
+		Other other => other.Message
+	};
 }

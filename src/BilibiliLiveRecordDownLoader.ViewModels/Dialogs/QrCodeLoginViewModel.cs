@@ -4,10 +4,14 @@ public sealed partial class QrCodeLoginViewModel : DialogViewModel<bool>
 {
 	private readonly IAccountAppService _accountAppService;
 
+	// 切换语言后按它重新生成 ErrorMessage
+	private ILocalizedFailure? _error;
+
 	public QrCodeLoginViewModel(IAccountAppService accountAppService)
 	{
 		_accountAppService = accountAppService;
 		RefreshCommand.DisposeWith(Disposables);
+		OnLanguageChanged(() => ErrorMessage = _error?.DisplayText);
 	}
 
 	public override string Title => AppLanguage.Current.QrCodeLogin;
@@ -44,15 +48,20 @@ public sealed partial class QrCodeLoginViewModel : DialogViewModel<bool>
 		catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 		{
 			// 借用过期状态的刷新按钮重试
-			ErrorMessage = exception.Message;
+			ShowError(ExceptionFailure.Of(exception));
 			State = QrCodeLoginState.Expired;
 		}
+	}
+
+	private void ShowError(ILocalizedFailure? failure)
+	{
+		(_error, ErrorMessage) = (failure, failure?.DisplayText);
 	}
 
 	private async Task LoginAsync(CancellationToken cancellationToken)
 	{
 		QrCodeUrl = null;
-		ErrorMessage = null;
+		ShowError(null);
 		State = QrCodeLoginState.WaitingForScan;
 		IsLoadingQrCode = true;
 		QrCodeLoginTicketDto ticket;

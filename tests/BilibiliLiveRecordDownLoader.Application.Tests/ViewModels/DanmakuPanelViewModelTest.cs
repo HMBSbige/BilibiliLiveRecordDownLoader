@@ -4,12 +4,16 @@ using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.ViewModels.Danmaku;
 using BilibiliLiveRecordDownLoader.ViewModels.Rooms;
 using ReactiveUI.Primitives;
+using System.Globalization;
 using System.Windows.Input;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.ViewModels;
 
 public sealed class DanmakuPanelViewModelTest
 {
+	private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+	private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
+
 	private static DanmakuPanelViewModel Create(IDanmakuAppService danmaku, IRoomAppService? rooms = null, ISettingsAppService? settings = null, PlatformStub? storagePicker = null)
 	{
 		return new DanmakuPanelViewModel(danmaku, rooms ?? new NoRooms(), settings ?? new SettingsAppService(new FakeConfigManager()), storagePicker ?? new PlatformStub(), static _ => Task.CompletedTask) { AutoRefresh = false };
@@ -230,8 +234,7 @@ public sealed class DanmakuPanelViewModelTest
 
 	public static IEnumerable<Func<(Exception Failure, string Message)>> OpenFailures()
 	{
-		yield return static () => (new UserFriendlyException(AppLanguage.Current.FileNotFound.ToString("a.xml")), AppLanguage.Current.FileNotFound.ToString("a.xml"));
-		yield return static () => (new UserFriendlyException("不是弹幕文件"), "不是弹幕文件");
+		yield return static () => (new UserFriendlyException(new DanmakuFailure.FileNotFound("a.xml")), AppLanguage.Current.FileNotFound.ToString("a.xml"));
 	}
 
 	[Test]
@@ -244,6 +247,53 @@ public sealed class DanmakuPanelViewModelTest
 		await panel.LoadFileAsync("a.xml", cancellationToken);
 
 		await Assert.That((panel.IsOpen, panel.ErrorMessage, panel.File, panel.IsLoadingFile)).IsEqualTo((true, message, null, false));
+	}
+
+	// 语言是进程级的；期望文本要在切换之后再取
+	[Test]
+	[NotInParallel]
+	public async Task OpenFailureFollowsALanguageSwitchAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		FakeDanmakuAppService danmaku = new() { OpenFile = static (_, _) => throw new UserFriendlyException(new DanmakuFailure.InvalidFile("a.xml")) };
+		using DanmakuPanelViewModel panel = Create(danmaku);
+		await panel.LoadFileAsync("a.xml", cancellationToken);
+		string? before = panel.ErrorMessage;
+		string expectedBefore = AppLanguage.Current.InvalidDanmakuFile.ToString("a.xml");
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(before).IsEqualTo(expectedBefore);
+			await Assert.That(panel.ErrorMessage).IsEqualTo(AppLanguage.Current.InvalidDanmakuFile.ToString("a.xml")).And.IsNotEqualTo(expectedBefore);
+		}
+	}
+
+	[Test]
+	[NotInParallel]
+	[Arguments(true)]
+	[Arguments(false)]
+	public async Task ClearedOpenFailureStaysClearedAfterALanguageSwitchAsync(bool closesThePanel, CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		FakeDanmakuAppService danmaku = new() { OpenFile = static (_, _) => throw new UserFriendlyException(new DanmakuFailure.InvalidFile("a.xml")) };
+		using DanmakuPanelViewModel panel = Create(danmaku);
+		await panel.LoadFileAsync("a.xml", cancellationToken);
+		danmaku.OpenFile = static (_, _) => Task.FromResult(DanmakuFileViewModelTest.CreateFile(seconds: [1]));
+
+		if (closesThePanel)
+		{
+			((ICommand)panel.CloseCommand).Execute(null);
+		}
+		else
+		{
+			await panel.LoadFileAsync("b.xml", cancellationToken);
+		}
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		await Assert.That(panel.ErrorMessage).IsNull();
 	}
 
 	[Test]

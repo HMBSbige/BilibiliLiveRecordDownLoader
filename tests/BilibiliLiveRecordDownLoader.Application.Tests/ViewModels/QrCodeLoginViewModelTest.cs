@@ -1,16 +1,22 @@
 using BilibiliLiveRecordDownLoader.Application.Contracts.Accounts;
+using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.ViewModels.Dialogs;
 using ReactiveUI.Primitives;
+using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Windows.Input;
 
 namespace BilibiliLiveRecordDownLoader.Application.Tests.ViewModels;
 
 public sealed class QrCodeLoginViewModelTest
 {
+	private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+	private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
+
 	[Test]
 	public async Task FailureToCreateTheQrCodeStopsLoadingAndShowsTheReasonAsync()
 	{
-		ScriptedAccountAppService accounts = new(Task.FromException<QrCodeLoginTicketDto>(new TimeoutException("请求超时")), []);
+		ScriptedAccountAppService accounts = new(Task.FromException<QrCodeLoginTicketDto>(new LivePlatformUnavailableException("网络错误", new HttpRequestException())), []);
 		using QrCodeLoginViewModel dialog = new(accounts);
 
 		dialog.OnOpened();
@@ -20,7 +26,7 @@ public sealed class QrCodeLoginViewModelTest
 			await Assert.That(dialog.State).IsEqualTo(QrCodeLoginState.Expired);
 			await Assert.That(dialog.IsLoadingQrCode).IsFalse();
 			await Assert.That(dialog.QrCodeUrl).IsNull();
-			await Assert.That(dialog.ErrorMessage).IsEqualTo("请求超时");
+			await Assert.That(dialog.ErrorMessage).IsEqualTo("网络错误");
 			await Assert.That(dialog.Result.IsCompleted).IsFalse();
 		}
 	}
@@ -71,6 +77,30 @@ public sealed class QrCodeLoginViewModelTest
 		{
 			await Assert.That(dialog.ErrorMessage).IsEqualTo("网络错误");
 			await Assert.That(dialog.Result.IsCompleted).IsFalse();
+		}
+	}
+
+	[Test]
+	[NotInParallel]
+	public async Task ClearedFailureStaysClearedAfterALanguageSwitchAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		int polls = 0;
+		ScriptedAccountAppService accounts = new([() => ++polls is 1 ? throw new LoginRequiredException() : QrCodeLoginState.WaitingForScan]);
+		using QrCodeLoginViewModel dialog = new(accounts);
+		Task<QrCodeLoginState> expired = dialog.WhenChanged(static dialog => dialog.State).Keep(static state => state is QrCodeLoginState.Expired).FirstAsync(cancellationToken);
+		dialog.OnOpened();
+		await expired;
+		string? shown = dialog.ErrorMessage;
+		((ICommand)dialog.RefreshCommand).Execute(null);
+		await TestWait.UntilAsync(() => polls is 2, "the refreshed code is polled", cancellationToken);
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(shown).IsNotNull();
+			await Assert.That(dialog.ErrorMessage).IsNull();
 		}
 	}
 

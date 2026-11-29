@@ -13,9 +13,17 @@ public sealed class DanmakuAppServiceTest
 {
 	private static readonly DanmakuHighlightDto Highlight = new(TimeSpan.FromSeconds(3725), TimeSpan.FromSeconds(3730), TimeSpan.FromSeconds(3740), "好耶");
 
-	private static ServiceProvider CreateServices(CutRecorder? cuts = null, AppConfig? config = null)
+	private static ServiceProvider CreateServices(CutRecorder? cuts = null, AppConfig? config = null, IRoomDanmakuRegistry? rooms = null)
 	{
-		return new ServiceCollection()
+		ServiceCollection services = new();
+
+		// 换掉房间服务给的录制状态，不用真的开始录制
+		if (rooms is not null)
+		{
+			services.AddSingleton(rooms);
+		}
+
+		return services
 			.AddLogging()
 			.AddSingleton<TimeProvider>(new FakeTimeProvider())
 			.AddFakeConfig(new FakeConfigManager(config))
@@ -109,7 +117,9 @@ public sealed class DanmakuAppServiceTest
 		string path = directory.Combine("a.xml");
 		await File.WriteAllTextAsync(path, "not xml", cancellationToken);
 
-		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().OpenFileAsync(path, cancellationToken)).WithMessage(AppLanguage.Current.InvalidDanmakuFile.ToString(path));
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().OpenFileAsync(path, cancellationToken)).WithMessage(AppLanguage.Current.InvalidDanmakuFile.ToString(path));
+
+		await Assert.That(exception?.Failure).IsEqualTo(new DanmakuFailure.InvalidFile(path));
 	}
 
 	[Test]
@@ -119,7 +129,9 @@ public sealed class DanmakuAppServiceTest
 		await using ServiceProvider services = CreateServices();
 		string path = directory.Combine("missing.xml");
 
-		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().OpenFileAsync(path, cancellationToken)).WithMessage(AppLanguage.Current.FileNotFound.ToString(path));
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().OpenFileAsync(path, cancellationToken)).WithMessage(AppLanguage.Current.FileNotFound.ToString(path));
+
+		await Assert.That(exception?.Failure).IsEqualTo(new DanmakuFailure.FileNotFound(path));
 	}
 
 	[Test]
@@ -129,7 +141,9 @@ public sealed class DanmakuAppServiceTest
 		await using ServiceProvider services = CreateServices();
 		string expected = Assert.Throws<UnauthorizedAccessException>(() => new FileStream(directory.Root, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete).Dispose()).Message;
 
-		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().OpenFileAsync(directory.Root, cancellationToken)).WithMessage(expected);
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().OpenFileAsync(directory.Root, cancellationToken)).WithMessage(expected);
+
+		await Assert.That(exception?.Failure).IsEqualTo(new DanmakuFailure.Other(expected));
 	}
 
 	[Test]
@@ -144,7 +158,9 @@ public sealed class DanmakuAppServiceTest
 		{
 			string expected = Assert.Throws<IOException>(() => File.ReadAllBytes(path)).Message;
 
-			await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().ChangeOffsetAsync(path, TimeSpan.FromSeconds(5), cancellationToken)).WithMessage(expected);
+			UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().ChangeOffsetAsync(path, TimeSpan.FromSeconds(5), cancellationToken)).WithMessage(expected);
+
+			await Assert.That(exception?.Failure).IsEqualTo(new DanmakuFailure.Other(expected));
 		}
 
 		await Assert.That(await File.ReadAllBytesAsync(path, cancellationToken)).IsEquivalentTo(content, CollectionOrdering.Matching);
@@ -158,7 +174,26 @@ public sealed class DanmakuAppServiceTest
 		string path = directory.Combine("a.xml");
 		await File.WriteAllTextAsync(path, "<?xml version=\"1.0\" encoding=\"UTF-8\"?><i><d p=\"1,1,25,16777215,0,0,0,0\">弹幕</d></i>", cancellationToken);
 
-		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().ChangeOffsetAsync(path, TimeSpan.FromSeconds(5), cancellationToken)).WithMessage(AppLanguage.Current.DanmakuFileNotRewritable);
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().ChangeOffsetAsync(path, TimeSpan.FromSeconds(5), cancellationToken)).WithMessage(AppLanguage.Current.DanmakuFileNotRewritable);
+
+		await Assert.That(exception?.Failure).IsEqualTo(new DanmakuFailure.NotRewritable());
+	}
+
+	[Test]
+	public async Task OffsetOfAFileBeingRecordedIsNotChangedAsync(CancellationToken cancellationToken)
+	{
+		using TestDirectory directory = new();
+		string path = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10)], cancellationToken);
+		byte[] content = await File.ReadAllBytesAsync(path, cancellationToken);
+		await using ServiceProvider services = CreateServices(rooms: new WritingRooms(path));
+
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().ChangeOffsetAsync(path, TimeSpan.FromSeconds(5), cancellationToken)).WithMessage(AppLanguage.Current.DanmakuFileInUse.ToString(path));
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(exception?.Failure).IsEqualTo(new DanmakuFailure.FileInUse(path));
+			await Assert.That(await File.ReadAllBytesAsync(path, cancellationToken)).IsEquivalentTo(content, CollectionOrdering.Matching);
+		}
 	}
 
 	[Test]
@@ -322,20 +357,22 @@ public sealed class DanmakuAppServiceTest
 		await using ServiceProvider services = CreateServices();
 		string path = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10)], cancellationToken);
 
-		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().QueueHighlightExportAsync(path, Highlight, cancellationToken)).WithMessage(AppLanguage.Current.DanmakuVideoNotFound.ToString("20260102_030405.xml"));
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().QueueHighlightExportAsync(path, Highlight, cancellationToken)).WithMessage(AppLanguage.Current.DanmakuVideoNotFound.ToString("20260102_030405.xml"));
+
+		await Assert.That(exception?.Failure).IsEqualTo(new DanmakuFailure.VideoNotFound("20260102_030405.xml"));
 	}
 
 	[Test]
 	public async Task HighlightWithoutFFmpegIsReportedToTheUserAsync(CancellationToken cancellationToken)
 	{
 		using TestDirectory directory = new();
-		await using ServiceProvider services = CreateServices(new CutRecorder { Failure = new FFmpegNotFoundException(AppLanguage.Current.FFmpegNotFound) });
+		await using ServiceProvider services = CreateServices(new CutRecorder { Failure = new FFmpegNotFoundException() });
 		string path = await WriteDanmakuAsync(directory, [DanmakuSamples.Comment(10)], cancellationToken);
 		await File.WriteAllBytesAsync(directory.Combine("20260102_030405.flv"), [1], cancellationToken);
 
-		MediaFailureException? exception = await Assert.ThrowsExactlyAsync<MediaFailureException>(() => services.GetRequiredService<IDanmakuAppService>().QueueHighlightExportAsync(path, Highlight, cancellationToken)).WithMessage(AppLanguage.Current.FFmpegNotFound);
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => services.GetRequiredService<IDanmakuAppService>().QueueHighlightExportAsync(path, Highlight, cancellationToken)).WithMessage(AppLanguage.Current.FFmpegNotFound);
 
-		await Assert.That(exception?.Failure).IsEqualTo(new MediaFailure.FFmpegNotFound());
+		await Assert.That(exception?.Failure).IsEqualTo(new FFmpegFailure.NotFound());
 	}
 
 	[Test]
@@ -357,6 +394,19 @@ public sealed class DanmakuAppServiceTest
 		HashSet<string> existing = ["a.highlight-000005.mp4", "a.highlight-000005-2.mp4"];
 
 		await Assert.That(DanmakuAppService.GetHighlightPath("a", "a.mp4", TimeSpan.FromSeconds(5), existing.Contains)).IsEqualTo("a.highlight-000005-3.mp4");
+	}
+
+	private sealed class WritingRooms(string path) : IRoomDanmakuRegistry
+	{
+		public IDanmakuFeed? TrySubscribe(long roomId)
+		{
+			return null;
+		}
+
+		public bool IsWritingDanmakuFile(string candidate)
+		{
+			return candidate == path;
+		}
 	}
 
 	private sealed class CutRecorder : MediaToolAppServiceStub

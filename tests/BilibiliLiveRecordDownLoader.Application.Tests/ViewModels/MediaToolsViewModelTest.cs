@@ -11,6 +11,9 @@ namespace BilibiliLiveRecordDownLoader.Application.Tests.ViewModels;
 
 public sealed class MediaToolsViewModelTest
 {
+	private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+	private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
+
 	[Test]
 	public async Task OutputsSuggestedByTheServiceAreShownForTheTrimmedInputAsync()
 	{
@@ -93,7 +96,7 @@ public sealed class MediaToolsViewModelTest
 	public async Task InputErrorsAreShownInTheSectionInsteadOfAsNotificationsAsync(CancellationToken cancellationToken)
 	{
 		using TestDirectory directory = new();
-		FakeMediaTools tools = new() { CutFailure = new UserFriendlyException("文件不存在") };
+		FakeMediaTools tools = new() { CutFailure = new UserFriendlyException(new MediaToolFailure.SourceNotFound(directory.Combine("a.flv"))) };
 		RecordingNotifications notifications = new();
 		using MediaToolsViewModel viewModel = await CreateWithFFmpegAsync(tools, notifications, cancellationToken);
 
@@ -105,10 +108,74 @@ public sealed class MediaToolsViewModelTest
 
 		using (Assert.Multiple())
 		{
-			await Assert.That(shown).IsEqualTo("文件不存在");
+			await Assert.That(shown).IsEqualTo(AppLanguage.Current.FileNotFound.ToString(directory.Combine("a.flv")));
 			await Assert.That(notifications.Shown).IsEmpty();
 			await Assert.That(viewModel.CutError).IsNull();
 		}
+	}
+
+	// 语言是进程级的；期望文本要在切换之后再取
+	[Test]
+	[NotInParallel]
+	public async Task RemuxErrorFollowsALanguageSwitchAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		FakeMediaTools tools = new() { RemuxFailure = new UserFriendlyException(new MediaToolFailure.SourceNotFound("a.flv")) };
+		using MediaToolsViewModel viewModel = await CreateWithFFmpegAsync(tools, new RecordingNotifications(), cancellationToken);
+		viewModel.RemuxInput = "a.flv";
+		((ICommand)viewModel.QueueRemuxCommand).Execute(null);
+		await TestWait.UntilAsync(() => viewModel.RemuxError is not null, "the remux error is shown", cancellationToken);
+		string? before = viewModel.RemuxError;
+		string expectedBefore = AppLanguage.Current.FileNotFound.ToString("a.flv");
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(before).IsEqualTo(expectedBefore);
+			await Assert.That(viewModel.RemuxError).IsEqualTo(AppLanguage.Current.FileNotFound.ToString("a.flv")).And.IsNotEqualTo(expectedBefore);
+		}
+	}
+
+	// 时间范围无效是界面自己判断的，不经过应用服务，也要随语言重新生成
+	[Test]
+	[NotInParallel]
+	public async Task InvalidTimeRangeFollowsALanguageSwitchAsync()
+	{
+		using AppLanguageScope language = new(English, English);
+		using MediaToolsViewModel viewModel = Create(new FakeMediaTools(), new RecordingNotifications());
+		viewModel.CutStart = "00:02:00";
+		viewModel.CutEnd = "00:01:00";
+		string? before = viewModel.CutError;
+		string expectedBefore = AppLanguage.Current.InvalidTimeRange;
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(before).IsEqualTo(expectedBefore);
+			await Assert.That(viewModel.CutError).IsEqualTo(AppLanguage.Current.InvalidTimeRange).And.IsNotEqualTo(expectedBefore);
+		}
+	}
+
+	[Test]
+	[NotInParallel]
+	public async Task ClearedErrorsStayClearedAfterALanguageSwitchAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		FakeMediaTools tools = new() { RemuxFailure = new UserFriendlyException(new MediaToolFailure.SourceNotFound("a.flv")), CutFailure = new UserFriendlyException(new MediaToolFailure.SameInputAndOutput()) };
+		using MediaToolsViewModel viewModel = await CreateWithFFmpegAsync(tools, new RecordingNotifications(), cancellationToken);
+		viewModel.RemuxInput = "a.flv";
+		viewModel.CutInput = "a.flv";
+		((ICommand)viewModel.QueueRemuxCommand).Execute(null);
+		((ICommand)viewModel.QueueCutCommand).Execute(null);
+		await TestWait.UntilAsync(() => viewModel is { RemuxError: not null, CutError: not null }, "both errors are shown", cancellationToken);
+		viewModel.RemuxOutput = "b.mp4";
+		viewModel.CutOutput = "b.flv";
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		await Assert.That((viewModel.RemuxError, viewModel.CutError)).IsEqualTo((null, null));
 	}
 
 	[Test]
@@ -163,6 +230,8 @@ public sealed class MediaToolsViewModelTest
 
 		public Func<string, string?> SuggestCut { get; init; } = static source => source + ".cut";
 
+		public Exception? RemuxFailure { get; init; }
+
 		public Exception? CutFailure { get; init; }
 
 		public ConcurrentQueue<RemuxInput> Remuxes { get; } = new();
@@ -176,6 +245,11 @@ public sealed class MediaToolsViewModelTest
 
 		public Task QueueRemuxAsync(RemuxInput input, CancellationToken cancellationToken = default)
 		{
+			if (RemuxFailure is { } failure)
+			{
+				return Task.FromException(failure);
+			}
+
 			Remuxes.Enqueue(input);
 			return Task.CompletedTask;
 		}

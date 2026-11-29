@@ -12,6 +12,6 @@ public interface IDanmakuAppService
 	// 不是本程序写的文件、文件正在录制、被其他程序独占或没有权限时抛 UserFriendlyException，原文件不变
 	Task<DanmakuOffsetResult> ChangeOffsetAsync(string path, TimeSpan offset, CancellationToken cancellationToken = default);
 
-	// 找不到同主干的视频时抛 UserFriendlyException；找不到 FFmpeg 时抛 MediaFailureException，原因是 MediaFailure.FFmpegNotFound
+	// 找不到同主干的视频或 FFmpeg 时抛 UserFriendlyException，找不到 FFmpeg 的原因是 FFmpegFailure.NotFound
 	Task<string> QueueHighlightExportAsync(string danmakuPath, DanmakuHighlightDto highlight, CancellationToken cancellationToken = default);
 }

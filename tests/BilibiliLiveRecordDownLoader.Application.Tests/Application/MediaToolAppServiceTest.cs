@@ -128,7 +128,9 @@ public sealed class MediaToolAppServiceTest
 		MediaToolAppService service = CreateServiceWithoutFFmpeg(CreateTasks());
 		CutInput input = new(directory.Combine("in.mp4"), directory.Combine("out.mp4"), TimeSpan.FromMilliseconds(startMilliseconds), TimeSpan.FromMilliseconds(endMilliseconds));
 
-		await Assert.That(() => service.QueueCutAsync(input, cancellationToken)).ThrowsExactly<UserFriendlyException>().WithMessage(AppLanguage.Current.InvalidTimeRange);
+		UserFriendlyException? exception = await Assert.That(() => service.QueueCutAsync(input, cancellationToken)).ThrowsExactly<UserFriendlyException>().WithMessage(AppLanguage.Current.InvalidTimeRange);
+
+		await Assert.That(exception?.Failure).IsEqualTo(new MediaToolFailure.InvalidTimeRange());
 	}
 
 	[Test]
@@ -138,7 +140,9 @@ public sealed class MediaToolAppServiceTest
 		string source = directory.Combine("missing.flv");
 		MediaToolAppService service = CreateService(directory, exitCode: 0);
 
-		await Assert.That(() => service.QueueRemuxAsync(new RemuxInput(source, directory.Combine("out.mp4"), false, new RemuxMode.Plain()), cancellationToken)).ThrowsExactly<UserFriendlyException>().WithMessage(AppLanguage.Current.FileNotFound.ToString(source));
+		UserFriendlyException? exception = await Assert.That(() => service.QueueRemuxAsync(new RemuxInput(source, directory.Combine("out.mp4"), false, new RemuxMode.Plain()), cancellationToken)).ThrowsExactly<UserFriendlyException>().WithMessage(AppLanguage.Current.FileNotFound.ToString(source));
+
+		await Assert.That(exception?.Failure).IsEqualTo(new MediaToolFailure.SourceNotFound(source));
 	}
 
 	[Test]
@@ -160,7 +164,9 @@ public sealed class MediaToolAppServiceTest
 		MediaToolAppService service = CreateService(directory, exitCode: 0);
 		CutInput input = new(source, source, TimeSpan.Zero, TimeSpan.FromSeconds(1));
 
-		await Assert.That(() => service.QueueCutAsync(input, cancellationToken)).ThrowsExactly<UserFriendlyException>().WithMessage(AppLanguage.Current.SameInputAndOutput);
+		UserFriendlyException? exception = await Assert.That(() => service.QueueCutAsync(input, cancellationToken)).ThrowsExactly<UserFriendlyException>().WithMessage(AppLanguage.Current.SameInputAndOutput);
+
+		await Assert.That(exception?.Failure).IsEqualTo(new MediaToolFailure.SameInputAndOutput());
 	}
 
 	[Test]
@@ -172,7 +178,9 @@ public sealed class MediaToolAppServiceTest
 		string expected = Assert.Throws<ArgumentException>(() => Path.GetFullPath(destination)).Message;
 		MediaToolAppService service = CreateService(directory, exitCode: 0);
 
-		await Assert.That(() => service.QueueRemuxAsync(new RemuxInput(source, destination, false, new RemuxMode.Plain()), cancellationToken)).ThrowsExactly<UserFriendlyException>().WithMessage(expected);
+		UserFriendlyException? exception = await Assert.That(() => service.QueueRemuxAsync(new RemuxInput(source, destination, false, new RemuxMode.Plain()), cancellationToken)).ThrowsExactly<UserFriendlyException>().WithMessage(expected);
+
+		await Assert.That(exception?.Failure).IsEqualTo(new MediaToolFailure.InvalidPath(expected));
 	}
 
 	[Test]

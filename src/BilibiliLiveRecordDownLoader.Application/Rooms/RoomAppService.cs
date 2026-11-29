@@ -101,9 +101,9 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigWriter conf
 		{
 			info = await roomApi.GetRoomInfoAsync(settings.RoomId, cancellationToken);
 		}
-		catch (LivePlatformException exception) when (exception.Error is LivePlatformError.RoomNotFound or LivePlatformError.Blocked)
+		catch (Exception exception) when (exception is LivePlatformException { Error: LivePlatformError.RoomNotFound or LivePlatformError.Blocked } or TimeoutException)
 		{
-			throw new UserFriendlyException(LivePlatformErrors.ToLookupFailure(exception, settings.RoomId).DisplayText, exception);
+			throw new UserFriendlyException(LivePlatformErrors.ToLookupFailure(exception, settings.RoomId), exception);
 		}
 
 		RoomConfig room = (settings with { RoomId = info.RoomId }).ToConfig();
@@ -118,7 +118,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigWriter conf
 
 			if (Catalog.Find(room.RoomId) is not null)
 			{
-				throw new UserFriendlyException(AppLanguage.Current.RoomAlreadyExists.ToString(room.RoomId.ToString(AppLanguage.FormatCulture)));
+				throw new UserFriendlyException(new RoomFailure.AlreadyExists(room.RoomId));
 			}
 
 			RoomCatalog catalog = Catalog.Add(room);
@@ -213,9 +213,9 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigWriter conf
 		{
 			throw new LoginRequiredException(exception);
 		}
-		catch (LivePlatformException exception) when (exception.Error is LivePlatformError.Blocked)
+		catch (Exception exception) when (exception is LivePlatformException { Error: LivePlatformError.Blocked } or TimeoutException)
 		{
-			throw new UserFriendlyException(AppLanguage.Current.RequestRateLimited, exception);
+			throw new UserFriendlyException(LivePlatformErrors.ToLookupFailure(exception), exception);
 		}
 	}
 
@@ -228,7 +228,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigWriter conf
 		// 有会话的房间都在目录里，目录还没建立时也就没有会话
 		lock (_lock)
 		{
-			session = _sessions.GetValueOrDefault(room.RoomId) ?? throw new UserFriendlyException(AppLanguage.Current.InvalidRoomId);
+			session = _sessions.GetValueOrDefault(room.RoomId) ?? throw new UserFriendlyException(new RoomLookupFailure.InvalidRoomId());
 			change = Commit(Catalog.Replace(room));
 		}
 
@@ -329,7 +329,7 @@ internal sealed class RoomAppService(ILiveRoomApi roomApi, IAppConfigWriter conf
 
 		if (errors.Count > 0)
 		{
-			throw new UserFriendlyException(string.Join(Environment.NewLine, errors.Values.Select(static failure => failure.DisplayText).Distinct(StringComparer.Ordinal)));
+			throw new UserFriendlyException(new RoomFailure.RefreshFailed([.. errors.Values]));
 		}
 	}
 

@@ -1,5 +1,4 @@
 using BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
-using BilibiliLiveRecordDownLoader.Application.Contracts.Media;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Media;
@@ -113,9 +112,9 @@ public sealed class DanmakuFileViewModelTest
 
 	public static IEnumerable<Func<(Exception Failure, string Message)>> RewriteFailures()
 	{
-		yield return static () => (new UserFriendlyException("不是本程序写的"), "不是本程序写的");
-		yield return static () => (new UserFriendlyException("只读"), "只读");
-		yield return static () => (new UserFriendlyException(AppLanguage.Current.FileNotFound.ToString(DanmakuPath)), AppLanguage.Current.FileNotFound.ToString(DanmakuPath));
+		yield return static () => (new UserFriendlyException(new DanmakuFailure.NotRewritable()), AppLanguage.Current.DanmakuFileNotRewritable);
+		yield return static () => (new UserFriendlyException(new DanmakuFailure.FileInUse(DanmakuPath)), AppLanguage.Current.DanmakuFileInUse.ToString(DanmakuPath));
+		yield return static () => (new UserFriendlyException(new DanmakuFailure.FileNotFound(DanmakuPath)), AppLanguage.Current.FileNotFound.ToString(DanmakuPath));
 	}
 
 	[Test]
@@ -134,10 +133,81 @@ public sealed class DanmakuFileViewModelTest
 	// 语言是进程级的；期望文本要在切换之后再取
 	[Test]
 	[NotInParallel]
+	public async Task RewriteFailureFollowsALanguageSwitchAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		FakeDanmakuAppService danmaku = new() { ChangeOffset = static (_, _) => throw new UserFriendlyException(new DanmakuFailure.FileInUse(DanmakuPath)) };
+		using DanmakuFileViewModel viewModel = new(CreateFile(seconds: [1]), danmaku);
+		((ICommand)viewModel.RegenerateCommand).Execute(null);
+		await WaitForMessageAsync(viewModel, cancellationToken);
+		string? before = viewModel.Message;
+		string expectedBefore = AppLanguage.Current.DanmakuFileInUse.ToString(DanmakuPath);
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(before).IsEqualTo(expectedBefore);
+			await Assert.That((viewModel.Message, viewModel.MessageType)).IsEqualTo((AppLanguage.Current.DanmakuFileInUse.ToString(DanmakuPath), AppNotificationType.Error));
+			await Assert.That(viewModel.Message).IsNotEqualTo(expectedBefore);
+		}
+	}
+
+	// 重新生成成功后，之前的失败不再随语言回来
+	[Test]
+	[NotInParallel]
+	public async Task RegeneratingAfterAFailureKeepsTheSavedMessageAfterALanguageSwitchAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		FakeDanmakuAppService danmaku = new() { ChangeOffset = static (_, _) => throw new UserFriendlyException(new DanmakuFailure.FileInUse(DanmakuPath)) };
+		using DanmakuFileViewModel viewModel = new(CreateFile(seconds: [1]), danmaku);
+		((ICommand)viewModel.RegenerateCommand).Execute(null);
+		await WaitForMessageAsync(viewModel, cancellationToken);
+		danmaku.ChangeOffset = static (_, _) => new DanmakuOffsetResult.Updated(null);
+		danmaku.OpenFile = static (_, _) => Task.FromResult(CreateFile(seconds: [1]));
+		string expected = AppLanguage.Current.DanmakuOffsetSaved;
+		((ICommand)viewModel.RegenerateCommand).Execute(null);
+		await TestWait.UntilAsync(() => viewModel.Message == expected && !viewModel.IsBusy, "the second regeneration shows its message", cancellationToken);
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		await Assert.That((viewModel.Message, viewModel.MessageType)).IsEqualTo((expected, AppNotificationType.Success));
+	}
+
+	// 导出不受重新生成占用的限制，重新生成还在读文件时导出已经失败，之后的成功消息也要换掉导出的原因
+	[Test]
+	[NotInParallel]
+	public async Task RegeneratingThatFinishesAfterAFailedExportKeepsItsMessageAfterALanguageSwitchAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		TaskCompletionSource<DanmakuFileDto> reopened = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		FakeDanmakuAppService danmaku = new()
+		{
+			ChangeOffset = static (_, _) => new DanmakuOffsetResult.Updated(null),
+			OpenFile = (_, _) => reopened.Task,
+			QueueHighlightExport = static (_, _) => throw new UserFriendlyException(new DanmakuFailure.VideoNotFound(Path.GetFileName(DanmakuPath)))
+		};
+		using DanmakuFileViewModel viewModel = new(CreateFile(seconds: [1]), danmaku);
+		((ICommand)viewModel.RegenerateCommand).Execute(null);
+		await TestWait.UntilAsync(() => viewModel.IsBusy, "the regeneration is reading the file", cancellationToken);
+		((ICommand)viewModel.ExportHighlightCommand).Execute(viewModel.Highlights.Single());
+		await TestWait.UntilAsync(() => viewModel.Message == VideoNotFound, "the export shows its failure", cancellationToken);
+		reopened.SetResult(CreateFile(seconds: [1]));
+		string expected = AppLanguage.Current.DanmakuOffsetSaved;
+		await TestWait.UntilAsync(() => viewModel.Message == expected && !viewModel.IsBusy, "the regeneration shows its message", cancellationToken);
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		await Assert.That((viewModel.Message, viewModel.MessageType)).IsEqualTo((expected, AppNotificationType.Success));
+	}
+
+	// 语言是进程级的；期望文本要在切换之后再取
+	[Test]
+	[NotInParallel]
 	public async Task MissingFFmpegFollowsALanguageSwitchAsync(CancellationToken cancellationToken)
 	{
 		using AppLanguageScope language = new(English, English);
-		FakeDanmakuAppService danmaku = new() { QueueHighlightExport = static (_, _) => throw new MediaFailureException(new MediaFailure.FFmpegNotFound()) };
+		FakeDanmakuAppService danmaku = new() { QueueHighlightExport = static (_, _) => throw new UserFriendlyException(new FFmpegFailure.NotFound()) };
 		using DanmakuFileViewModel viewModel = new(CreateFile(seconds: [1]), danmaku);
 		((ICommand)viewModel.ExportHighlightCommand).Execute(viewModel.Highlights.Single());
 		await WaitForMessageAsync(viewModel, cancellationToken);
@@ -154,7 +224,7 @@ public sealed class DanmakuFileViewModelTest
 		}
 	}
 
-	// 其他消息仍是显示那一刻的文本；FFmpeg 的失败被之后的消息换掉后也不再重新生成
+	// 成功的消息和异常消息原文仍是显示那一刻的文本；FFmpeg 的失败被之后的消息换掉后也不再重新生成
 	[Test]
 	[NotInParallel]
 	[Arguments(true)]
@@ -164,11 +234,11 @@ public sealed class DanmakuFileViewModelTest
 		using AppLanguageScope language = new(English, English);
 		const string output = "room/20261122-200000_标题_001.highlight-000045.flv";
 		string expected = isQueued ? AppLanguage.Current.HighlightExportQueued.ToString(Path.GetFileName(output)) : VideoNotFound;
-		FakeDanmakuAppService danmaku = new() { QueueHighlightExport = static (_, _) => throw new MediaFailureException(new MediaFailure.FFmpegNotFound()) };
+		FakeDanmakuAppService danmaku = new() { QueueHighlightExport = static (_, _) => throw new UserFriendlyException(new FFmpegFailure.NotFound()) };
 		using DanmakuFileViewModel viewModel = new(CreateFile(seconds: [1]), danmaku);
 		((ICommand)viewModel.ExportHighlightCommand).Execute(viewModel.Highlights.Single());
 		await WaitForMessageAsync(viewModel, cancellationToken);
-		danmaku.QueueHighlightExport = isQueued ? static (_, _) => output : (_, _) => throw new UserFriendlyException(expected);
+		danmaku.QueueHighlightExport = isQueued ? static (_, _) => output : (_, _) => throw new UserFriendlyException(new DanmakuFailure.Other(expected));
 		((ICommand)viewModel.ExportHighlightCommand).Execute(viewModel.Highlights.Single());
 		await TestWait.UntilAsync(() => viewModel.Message == expected, "the second export shows its message", cancellationToken);
 
@@ -218,8 +288,7 @@ public sealed class DanmakuFileViewModelTest
 
 	public static IEnumerable<Func<(Exception Failure, string Message)>> ExportFailures()
 	{
-		yield return static () => (new MediaFailureException(new MediaFailure.FFmpegNotFound()), AppLanguage.Current.FFmpegNotFound);
-		yield return static () => (new UserFriendlyException(VideoNotFound), VideoNotFound);
+		yield return static () => (new UserFriendlyException(new FFmpegFailure.NotFound()), AppLanguage.Current.FFmpegNotFound);
 	}
 
 	[Test]

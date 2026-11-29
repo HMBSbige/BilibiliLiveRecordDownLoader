@@ -9,6 +9,9 @@ namespace BilibiliLiveRecordDownLoader.Application.Tests.ViewModels;
 
 public sealed class RoomEditorViewModelTest
 {
+	private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+	private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
+
 	private static readonly AppSettingsDto Global = AppConfig.CreateDefault().ToSettingsDto() with { SplitMode = RecordingSplitMode.Size, SplitDuration = TimeSpan.FromMinutes(45), SplitSizeMebibytes = 2000, SplitOnTitleChange = true };
 
 	[Test]
@@ -214,6 +217,26 @@ public sealed class RoomEditorViewModelTest
 		{
 			await Assert.That(editor.ErrorMessage).IsNull();
 			await Assert.That(editor.Result.IsCompleted).IsFalse();
+		}
+	}
+
+	[Test]
+	[NotInParallel]
+	public async Task ClearedSubmitFailureStaysClearedAfterALanguageSwitchAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		using RoomEditorViewModel editor = new(null, Global, static (_, _) => Task.FromException(new UserFriendlyException(new RoomFailure.AlreadyExists(1))));
+		editor.RoomIdText = "1";
+		await editor.SaveCommand.Execute().ToTask(cancellationToken);
+		string? shown = editor.ErrorMessage;
+		editor.RoomIdText = "2";
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(shown).IsNotNull();
+			await Assert.That(editor.ErrorMessage).IsNull();
 		}
 	}
 

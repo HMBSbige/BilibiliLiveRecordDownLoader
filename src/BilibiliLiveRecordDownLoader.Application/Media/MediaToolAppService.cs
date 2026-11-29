@@ -30,7 +30,7 @@ internal sealed class MediaToolAppService(IFFmpegTools ffmpegTools, IRecordingFi
 	{
 		if (input.Start < TimeSpan.Zero || input.End <= input.Start)
 		{
-			throw new UserFriendlyException(AppLanguage.Current.InvalidTimeRange);
+			throw new UserFriendlyException(new MediaToolFailure.InvalidTimeRange());
 		}
 
 		IMediaTranscoder transcoder = await ffmpegTools.GetTranscoderAsync(cancellationToken);
@@ -103,7 +103,7 @@ internal sealed class MediaToolAppService(IFFmpegTools ffmpegTools, IRecordingFi
 	{
 		if (!fileSystem.FileExists(source))
 		{
-			throw new UserFriendlyException(AppLanguage.Current.FileNotFound.ToString(source));
+			throw new UserFriendlyException(new MediaToolFailure.SourceNotFound(source));
 		}
 
 		bool isSamePath;
@@ -115,12 +115,12 @@ internal sealed class MediaToolAppService(IFFmpegTools ffmpegTools, IRecordingFi
 		catch (ArgumentException exception)
 		{
 			// 输出路径是用户填的，可能含有路径不允许的字符
-			throw new UserFriendlyException(exception.Message, exception);
+			throw new UserFriendlyException(new MediaToolFailure.InvalidPath(exception.Message), exception);
 		}
 
 		if (isSamePath)
 		{
-			throw new UserFriendlyException(AppLanguage.Current.SameInputAndOutput);
+			throw new UserFriendlyException(new MediaToolFailure.SameInputAndOutput());
 		}
 	}
 }

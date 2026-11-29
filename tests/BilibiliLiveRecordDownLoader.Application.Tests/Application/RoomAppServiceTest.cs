@@ -2,7 +2,9 @@ using BilibiliLiveRecordDownLoader.Application.Contracts.Accounts;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
 using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.Infrastructure.Http;
+using BilibiliLiveRecordDownLoader.ViewModels.Dialogs;
 using Microsoft.Extensions.DependencyInjection;
+using ReactiveUI.Primitives;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
@@ -20,6 +22,9 @@ public sealed class RoomAppServiceTest
 	private const long ThirdRoomId = 21452505;
 	private const long FourthRoomId = 7777;
 	private const long FifthRoomId = 8888;
+
+	private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+	private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
 
 	private static readonly (long RoomId, long ShortId, string UserName)[] KnownRooms = [(FirstRoomId, 732, "Asaki大人"), (SecondRoomId, 1, "官方"), (ExistingRoomId, 0, "已有"), (ThirdRoomId, 0, "第三"), (FourthRoomId, 0, "第四"), (FifthRoomId, 0, "第五")];
 
@@ -118,7 +123,9 @@ public sealed class RoomAppServiceTest
 		await using Harness harness = await Harness.CreateAsync();
 		harness.Handler.Following = """{"code":-101,"message":"账号未登录","ttl":1}""";
 
-		await Assert.ThrowsAsync<LoginRequiredException>(async () => await harness.Rooms.GetFollowedRoomsAsync(cancellationToken).ToListAsync(cancellationToken));
+		LoginRequiredException? exception = await Assert.ThrowsAsync<LoginRequiredException>(async () => await harness.Rooms.GetFollowedRoomsAsync(cancellationToken).ToListAsync(cancellationToken));
+
+		await Assert.That(exception?.Failure).IsEqualTo(new AccountFailure.LoginRequired());
 	}
 
 	[Test]
@@ -127,7 +134,9 @@ public sealed class RoomAppServiceTest
 		await using Harness harness = await Harness.CreateAsync();
 		harness.Handler.FollowingStatus = HttpStatusCode.PreconditionFailed;
 
-		await Assert.ThrowsExactlyAsync<UserFriendlyException>(async () => await harness.Rooms.GetFollowedRoomsAsync(cancellationToken).ToListAsync(cancellationToken)).WithMessage(AppLanguage.Current.RequestRateLimited);
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(async () => await harness.Rooms.GetFollowedRoomsAsync(cancellationToken).ToListAsync(cancellationToken)).WithMessage(AppLanguage.Current.RequestRateLimited);
+
+		await Assert.That(exception?.Failure).IsEqualTo(new RoomLookupFailure.RateLimited());
 	}
 
 	[Test]
@@ -136,7 +145,36 @@ public sealed class RoomAppServiceTest
 		await using Harness harness = await Harness.CreateAsync();
 		harness.Handler.TimesOut = true;
 
-		await Assert.ThrowsAsync<TimeoutException>(async () => await harness.Rooms.GetFollowedRoomsAsync(cancellationToken).ToListAsync(cancellationToken)).WithMessage(AppLanguage.Current.RequestTimedOut);
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(async () => await harness.Rooms.GetFollowedRoomsAsync(cancellationToken).ToListAsync(cancellationToken)).WithMessage(AppLanguage.Current.RequestTimedOut);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(exception?.Failure).IsEqualTo(new RoomLookupFailure.RequestTimedOut());
+			await Assert.That(exception?.InnerException).IsTypeOf<TimeoutException>().And.Member(static timeout => timeout.Message, static message => message.IsEqualTo(AppLanguage.Current.RequestTimedOut));
+		}
+	}
+
+	// 语言是进程级的；期望文本要在切换之后再取
+	[Test]
+	[NotInParallel]
+	public async Task TimedOutFollowedRoomsFollowALanguageSwitchInTheImportDialogAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		await using Harness harness = await Harness.CreateAsync();
+		harness.Handler.TimesOut = true;
+		using FollowedRoomImportViewModel dialog = new(harness.Rooms, new RecordingNotifications(), static () => { });
+		dialog.OnOpened();
+		await TestWait.UntilAsync(() => dialog.State is FollowedRoomLoadState.Failed, "loading the followed rooms fails", cancellationToken);
+		string? before = dialog.LoadError;
+		string expectedBefore = AppLanguage.Current.RequestTimedOut;
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(before).IsEqualTo(expectedBefore);
+			await Assert.That(dialog.LoadError).IsEqualTo(AppLanguage.Current.RequestTimedOut).And.IsNotEqualTo(expectedBefore);
+		}
 	}
 
 	[Test]
@@ -144,9 +182,11 @@ public sealed class RoomAppServiceTest
 	{
 		await using Harness harness = await Harness.CreateAsync();
 
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.AddAsync(Room(404404), cancellationToken)).WithMessage(AppLanguage.Current.RoomNotFound.ToString(404404));
+
 		using (Assert.Multiple())
 		{
-			await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.AddAsync(Room(404404), cancellationToken)).WithMessage(AppLanguage.Current.RoomNotFound.ToString(404404));
+			await Assert.That(exception?.Failure).IsEqualTo(new RoomLookupFailure.RoomNotFound(404404));
 			await Assert.That(harness.Config.UpdateCount).IsEqualTo(0);
 		}
 	}
@@ -157,9 +197,11 @@ public sealed class RoomAppServiceTest
 		await using Harness harness = await Harness.CreateWithRoomsAsync(cancellationToken);
 		int updates = harness.Config.UpdateCount;
 
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.AddAsync(Room(732), cancellationToken)).WithMessage(AppLanguage.Current.RoomAlreadyExists.ToString(FirstRoomId));
+
 		using (Assert.Multiple())
 		{
-			await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.AddAsync(Room(732), cancellationToken)).WithMessage(AppLanguage.Current.RoomAlreadyExists.ToString(FirstRoomId));
+			await Assert.That(exception?.Failure).IsEqualTo(new RoomFailure.AlreadyExists(FirstRoomId));
 			await Assert.That(harness.Config.UpdateCount).IsEqualTo(updates);
 		}
 	}
@@ -170,7 +212,9 @@ public sealed class RoomAppServiceTest
 		await using Harness harness = await Harness.CreateAsync();
 		harness.Handler.RoomInfoStatus = HttpStatusCode.PreconditionFailed;
 
-		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.AddAsync(Room(732), cancellationToken)).WithMessage(AppLanguage.Current.RequestRateLimited);
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.AddAsync(Room(732), cancellationToken)).WithMessage(AppLanguage.Current.RequestRateLimited);
+
+		await Assert.That(exception?.Failure).IsEqualTo(new RoomLookupFailure.RateLimited());
 	}
 
 	[Test]
@@ -179,10 +223,36 @@ public sealed class RoomAppServiceTest
 		await using Harness harness = await Harness.CreateAsync();
 		harness.Handler.TimesOut = true;
 
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.AddAsync(Room(732), cancellationToken)).WithMessage(AppLanguage.Current.RequestTimedOut);
+
 		using (Assert.Multiple())
 		{
-			await Assert.ThrowsAsync<TimeoutException>(() => harness.Rooms.AddAsync(Room(732), cancellationToken)).WithMessage(AppLanguage.Current.RequestTimedOut);
+			await Assert.That(exception?.Failure).IsEqualTo(new RoomLookupFailure.RequestTimedOut());
+			await Assert.That(exception?.InnerException).IsTypeOf<TimeoutException>().And.Member(static timeout => timeout.Message, static message => message.IsEqualTo(AppLanguage.Current.RequestTimedOut));
 			await Assert.That(harness.Config.UpdateCount).IsEqualTo(0);
+		}
+	}
+
+	// 语言是进程级的；期望文本要在切换之后再取
+	[Test]
+	[NotInParallel]
+	public async Task TimedOutAddFollowsALanguageSwitchInTheEditorAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		await using Harness harness = await Harness.CreateAsync();
+		harness.Handler.TimesOut = true;
+		using RoomEditorViewModel editor = new(null, AppConfig.CreateDefault().ToSettingsDto(), harness.Rooms.AddAsync);
+		editor.RoomIdText = "732";
+		await editor.SaveCommand.Execute().ToTask(cancellationToken);
+		string? before = editor.ErrorMessage;
+		string expectedBefore = AppLanguage.Current.RequestTimedOut;
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(before).IsEqualTo(expectedBefore);
+			await Assert.That(editor.ErrorMessage).IsEqualTo(AppLanguage.Current.RequestTimedOut).And.IsNotEqualTo(expectedBefore);
 		}
 	}
 
@@ -241,7 +311,29 @@ public sealed class RoomAppServiceTest
 		await using Harness harness = await Harness.CreateAsync();
 		harness.Handler.RoomInfoStatus = HttpStatusCode.PreconditionFailed;
 
-		await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.RefreshAsync([ExistingRoomId], cancellationToken)).WithMessage(AppLanguage.Current.RequestRateLimited);
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.RefreshAsync([ExistingRoomId], cancellationToken)).WithMessage(AppLanguage.Current.RequestRateLimited);
+
+		await Assert.That(exception?.Failure).IsTypeOf<RoomFailure.RefreshFailed>().And.Member(static failed => failed.Failures, static failures => failures.IsEquivalentTo([new RoomLookupFailure.RateLimited()], EqualityComparer<RoomLookupFailure>.Default, CollectionOrdering.Matching));
+	}
+
+	// 被拦截时每个房间的原因相同，只显示一次
+	[Test]
+	public async Task RefreshShowsTheSameReasonOfSeveralRoomsOnceAsync(CancellationToken cancellationToken)
+	{
+		await using Harness harness = await Harness.CreateWithRoomsAsync(cancellationToken);
+		harness.Handler.RoomInfoStatus = HttpStatusCode.PreconditionFailed;
+
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.RefreshAsync([ExistingRoomId, FirstRoomId], cancellationToken)).WithMessage(AppLanguage.Current.RequestRateLimited);
+
+		await Assert.That(exception?.Failure).IsTypeOf<RoomFailure.RefreshFailed>().And.Member(static failed => failed.Failures, static failures => failures.IsEquivalentTo([new RoomLookupFailure.RateLimited(), new RoomLookupFailure.RateLimited()], EqualityComparer<RoomLookupFailure>.Default, CollectionOrdering.Matching));
+	}
+
+	[Test]
+	public async Task RefreshFailureListsEachDistinctReasonOnALineAsync()
+	{
+		RoomFailure.RefreshFailed failure = new([new RoomLookupFailure.RoomNotFound(404404), new RoomLookupFailure.RateLimited(), new RoomLookupFailure.RoomNotFound(404404)]);
+
+		await Assert.That(failure.DisplayText).IsEqualTo(string.Join(Environment.NewLine, AppLanguage.Current.RoomNotFound.ToString(404404.ToString(AppLanguage.FormatCulture)), AppLanguage.Current.RequestRateLimited));
 	}
 
 	[Test]
@@ -250,9 +342,11 @@ public sealed class RoomAppServiceTest
 		await using Harness harness = await Harness.CreateAsync();
 		int updates = harness.Config.UpdateCount;
 
+		UserFriendlyException? exception = await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.UpdateAsync(Room(404404), cancellationToken)).WithMessage(AppLanguage.Current.InvalidRoomId);
+
 		using (Assert.Multiple())
 		{
-			await Assert.ThrowsExactlyAsync<UserFriendlyException>(() => harness.Rooms.UpdateAsync(Room(404404), cancellationToken)).WithMessage(AppLanguage.Current.InvalidRoomId);
+			await Assert.That(exception?.Failure).IsEqualTo(new RoomLookupFailure.InvalidRoomId());
 			await Assert.That(harness.Config.UpdateCount).IsEqualTo(updates);
 		}
 	}

@@ -113,7 +113,7 @@ public sealed partial class RoomItemViewModel : ViewModelBase
 			LiveStatus = snapshot.LiveStatus;
 			RecordStatus = snapshot.RecordStatus;
 			Status = snapshot.RecordStatus is RecordStatus.Idle ? snapshot.LiveStatus : snapshot.RecordStatus;
-			StatusTip = snapshot is { Recording: null, RecordStatus: RecordStatus.Connecting, LastError: { } problem } ? Describe(problem) : null;
+			StatusTip = snapshot is { Recording: null, RecordStatus: RecordStatus.Connecting, LastError: { } problem } ? problem.DisplayText : null;
 			HasError = StatusTip is not null;
 			IsRecording = snapshot.RecordStatus is RecordStatus.Recording;
 			IsRecordingDanmaku = snapshot.Danmaku.IsRecording;
@@ -132,41 +132,6 @@ public sealed partial class RoomItemViewModel : ViewModelBase
 		{
 			_isApplying = false;
 		}
-	}
-
-	private static string Describe(RoomProblem problem)
-	{
-		return problem switch
-		{
-			RoomProblem.EndpointFailed failed => Describe(failed),
-			RoomProblem.NoStreamOffered => AppLanguage.Current.RecordingNoStreamOffered,
-			RoomProblem.NoStreamLeft => AppLanguage.Current.RecordingNoStreamLeft,
-			RoomProblem.StreamsUnavailable unavailable => AppLanguage.Current.RecordingStreamsUnavailable.ToString(Describe(unavailable.Last)),
-			RoomProblem.WriteFailed writeFailed => writeFailed.Failure.DisplayText,
-			RoomProblem.RateLimited => AppLanguage.Current.RequestRateLimited,
-			RoomProblem.RequestTimedOut => AppLanguage.Current.RequestTimedOut,
-			RoomProblem.Other other => other.Message
-		};
-	}
-
-	private static string Describe(RoomProblem.EndpointFailed failed)
-	{
-		string stream = failed.Stream switch
-		{
-			StreamCandidateDto.Listed listed => $"{listed.Format}/{listed.Codec}",
-			StreamCandidateDto.Variant variant => AppLanguage.Current.RecordingVariantStream.ToString(variant.Format, variant.Codec, variant.Quality.GetDisplayName(variant.QualityName))
-		};
-		string reason = failed.Failure switch
-		{
-			EndpointFailure.StreamEnded => AppLanguage.Current.RecordingStreamEnded,
-			EndpointFailure.StreamRestarted => AppLanguage.Current.RecordingStreamRestarted,
-			EndpointFailure.Idle idle => AppLanguage.Current.RecordingStreamIdle.ToString(idle.Timeout.TotalSeconds.ToString("0.#", AppLanguage.FormatCulture)),
-			EndpointFailure.TimedOut => AppLanguage.Current.RecordingConnectionTimedOut,
-			EndpointFailure.WriteFailed writeFailed => writeFailed.Failure.DisplayText,
-			EndpointFailure.Other other => other.Message
-		};
-
-		return AppLanguage.Current.RecordingEndpointFailed.ToString(stream, failed.Host, reason);
 	}
 
 	private static string DescribeRestriction(QualityRestriction restriction, ActiveRecordingDto recording, bool hasCookie)

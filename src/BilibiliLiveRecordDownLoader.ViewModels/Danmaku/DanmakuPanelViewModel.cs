@@ -15,6 +15,9 @@ public sealed partial class DanmakuPanelViewModel : ViewModelBase
 
 	private int _fileRequest;
 
+	// 切换语言后按它重新生成 ErrorMessage
+	private ILocalizedFailure? _error;
+
 	public DanmakuPanelViewModel(IDanmakuAppService danmaku, IRoomAppService roomAppService, ISettingsAppService settingsAppService, IStoragePickerService storagePicker, Func<CancellationToken, Task> showLogin)
 	{
 		_danmaku = danmaku;
@@ -33,6 +36,8 @@ public sealed partial class DanmakuPanelViewModel : ViewModelBase
 		CloseFileCommand.DisposeWith(Disposables);
 		OpenFileCommand.DisposeWith(Disposables);
 		LoginCommand.DisposeWith(Disposables);
+
+		OnLanguageChanged(() => ErrorMessage = _error?.DisplayText);
 	}
 
 	internal bool AutoRefresh { get; init; } = true;
@@ -63,7 +68,7 @@ public sealed partial class DanmakuPanelViewModel : ViewModelBase
 		}
 
 		Room = room;
-		ErrorMessage = null;
+		ShowError(null);
 		Update();
 	}
 
@@ -89,7 +94,7 @@ public sealed partial class DanmakuPanelViewModel : ViewModelBase
 	internal async Task LoadFileAsync(string path, CancellationToken cancellationToken)
 	{
 		int request = ++_fileRequest;
-		ErrorMessage = null;
+		ShowError(null);
 		IsLoadingFile = true;
 		IsOpen = true;
 		Update();
@@ -110,7 +115,7 @@ public sealed partial class DanmakuPanelViewModel : ViewModelBase
 		{
 			if (request == _fileRequest)
 			{
-				ErrorMessage = exception.Message;
+				ShowError(exception.Failure);
 			}
 		}
 		finally
@@ -183,7 +188,12 @@ public sealed partial class DanmakuPanelViewModel : ViewModelBase
 		IsLoadingFile = false;
 		File?.Dispose();
 		File = null;
-		ErrorMessage = null;
+		ShowError(null);
+	}
+
+	private void ShowError(ILocalizedFailure? failure)
+	{
+		(_error, ErrorMessage) = (failure, failure?.DisplayText);
 	}
 
 	private void Update()

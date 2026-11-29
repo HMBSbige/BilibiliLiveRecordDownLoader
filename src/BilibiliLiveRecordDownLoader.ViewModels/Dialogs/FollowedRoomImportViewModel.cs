@@ -9,8 +9,9 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 	private readonly List<FollowedRoomItemViewModel> _rooms = [];
 	private bool? _areAllVisibleSelected = false;
 	private bool _isSelectingVisible;
-	// 切换语言时据此重新生成 ErrorMessage
-	private (string RoomName, RoomLookupFailure Failure)[] _importFailures = [];
+	// 切换语言后按它们重新生成 ErrorMessage 和 LoadError
+	private ILocalizedFailure? _error;
+	private ILocalizedFailure? _loadError;
 
 	public FollowedRoomImportViewModel(IRoomAppService roomAppService, INotificationService notifications, Action showLogin)
 	{
@@ -180,8 +181,7 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 				return;
 			}
 
-			_importFailures = [.. failures];
-			UpdateImportError();
+			ShowError(new ImportFailures([.. failures]));
 			UpdateSelection();
 		}
 		// 房间服务只在房间已经随退出停止时抛这个异常，程序马上就关，不留提示
@@ -190,7 +190,7 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 		}
 		catch (Exception exception) when (exception is not OperationCanceledException)
 		{
-			ShowError(exception.Message);
+			ShowError(ExceptionFailure.Of(exception));
 		}
 		finally
 		{
@@ -201,7 +201,7 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 	private async Task LoadAsync(CancellationToken cancellationToken)
 	{
 		ClearRooms();
-		LoadError = null;
+		ShowLoadError(null);
 		ShowError(null);
 		State = FollowedRoomLoadState.Loading;
 		UpdateTexts();
@@ -231,7 +231,7 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 		catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 		{
 			ClearRooms();
-			LoadError = exception.Message;
+			ShowLoadError(ExceptionFailure.Of(exception));
 			State = FollowedRoomLoadState.Failed;
 		}
 
@@ -271,7 +271,8 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 
 	private void UpdateTexts()
 	{
-		UpdateImportError();
+		ErrorMessage = _error?.DisplayText;
+		LoadError = _loadError?.DisplayText;
 		HasRooms = _rooms.Count > 0;
 		HasVisibleRooms = VisibleRooms.Count > 0;
 		IsLoading = State is FollowedRoomLoadState.Loading;
@@ -288,20 +289,14 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 		UpdateSelection();
 	}
 
-	private void ShowError(string? message)
+	private void ShowError(ILocalizedFailure? failure)
 	{
-		_importFailures = [];
-		ErrorMessage = message;
+		(_error, ErrorMessage) = (failure, failure?.DisplayText);
 	}
 
-	private void UpdateImportError()
+	private void ShowLoadError(ILocalizedFailure? failure)
 	{
-		if (_importFailures.Length is 0)
-		{
-			return;
-		}
-
-		ErrorMessage = string.Join(Environment.NewLine, [AppLanguage.Current.RoomsImportFailed.ToString(_importFailures.Length.ToString(CultureInfo.CurrentCulture)), .. _importFailures.Select(static failure => AppLanguage.Current.NamedReason.ToString(failure.RoomName, failure.Failure.DisplayText))]);
+		(_loadError, LoadError) = (failure, failure?.DisplayText);
 	}
 
 	private void UpdateSelection()
@@ -324,5 +319,11 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 			_areAllVisibleSelected = areAllVisibleSelected;
 			this.RaisePropertyChanged(nameof(AreAllVisibleSelected));
 		}
+	}
+
+	// 部分直播间导入失败时，逐个列出名字和原因
+	private sealed record ImportFailures(IReadOnlyList<(string RoomName, RoomLookupFailure Failure)> Rooms) : ILocalizedFailure
+	{
+		public string DisplayText => string.Join(Environment.NewLine, [AppLanguage.Current.RoomsImportFailed.ToString(Rooms.Count.ToString(AppLanguage.FormatCulture)), .. Rooms.Select(static room => AppLanguage.Current.NamedReason.ToString(room.RoomName, room.Failure.DisplayText))]);
 	}
 }

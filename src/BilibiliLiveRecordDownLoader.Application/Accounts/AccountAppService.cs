@@ -47,9 +47,20 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 		}
 	}
 
+	// 扫码登录的对话框把失败一直显示在原地，超时要带上原因，切换语言后才跟着变
 	public async Task<QrCodeLoginTicketDto> CreateQrCodeLoginAsync(CancellationToken cancellationToken = default)
 	{
-		QrCodeLoginTicket ticket = await accountApi.CreateQrCodeLoginAsync(cancellationToken);
+		QrCodeLoginTicket ticket;
+
+		try
+		{
+			ticket = await accountApi.CreateQrCodeLoginAsync(cancellationToken);
+		}
+		catch (TimeoutException exception)
+		{
+			throw new UserFriendlyException(new RequestFailure.TimedOut(), exception);
+		}
+
 		return new QrCodeLoginTicketDto(ticket.Url, ticket.Key);
 	}
 
@@ -71,6 +82,10 @@ internal sealed partial class AccountAppService(ILiveAccountApi accountApi, IApp
 			catch (Exception exception) when (exception is LivePlatformUnavailableException or TimeoutException && ++failures < MaxConsecutivePollFailures)
 			{
 				continue;
+			}
+			catch (TimeoutException exception)
+			{
+				throw new UserFriendlyException(new RequestFailure.TimedOut(), exception);
 			}
 
 			yield return state;

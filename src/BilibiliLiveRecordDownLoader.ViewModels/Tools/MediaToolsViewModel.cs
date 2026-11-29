@@ -14,6 +14,10 @@ public sealed partial class MediaToolsViewModel : ViewModelBase
 	private string? _ffmpegVersion;
 	private int _ffmpegCheckGeneration;
 
+	// 切换语言后按它们重新生成 RemuxError 和 CutError
+	private ILocalizedFailure? _remuxFailure;
+	private ILocalizedFailure? _cutFailure;
+
 	public MediaToolsViewModel(IMediaToolAppService mediaTools, INotificationService notifications, ILauncherService launcher, IStoragePickerService storagePicker)
 	{
 		_mediaTools = mediaTools;
@@ -52,23 +56,19 @@ public sealed partial class MediaToolsViewModel : ViewModelBase
 			.DisposeWith(Disposables);
 
 		this.WhenChanged(static viewModel => viewModel.RemuxInput, static viewModel => viewModel.RemuxOutput, static (_, _) => RxVoid.Default)
-			.Subscribe(_ => RemuxError = null)
+			.Subscribe(_ => ShowRemuxError(null))
 			.DisposeWith(Disposables);
 
 		this.WhenChanged(static viewModel => viewModel.CutInput, static viewModel => viewModel.CutOutput, static viewModel => viewModel.CutStart, static viewModel => viewModel.CutEnd, static (_, _, _, _) => RxVoid.Default)
-			.Subscribe(_ => CutError = GetTimeRangeError())
+			.Subscribe(_ => ShowCutError(GetTimeRangeError()))
 			.DisposeWith(Disposables);
 
 		OnLanguageChanged
 		(() =>
 			{
 				UpdateFFmpegVersionText();
-
-				// 时间范围有效时 CutError 可能是应用服务给的原因，无法换成新语言，也不能清掉
-				if (GetTimeRangeError() is { } error)
-				{
-					CutError = error;
-				}
+				RemuxError = _remuxFailure?.DisplayText;
+				CutError = _cutFailure?.DisplayText;
 			}
 		);
 	}
@@ -179,7 +179,7 @@ public sealed partial class MediaToolsViewModel : ViewModelBase
 		}
 		catch (UserFriendlyException exception)
 		{
-			RemuxError = exception.Message;
+			ShowRemuxError(exception.Failure);
 			return;
 		}
 
@@ -219,7 +219,7 @@ public sealed partial class MediaToolsViewModel : ViewModelBase
 		}
 		catch (UserFriendlyException exception)
 		{
-			CutError = exception.Message;
+			ShowCutError(exception.Failure);
 			return;
 		}
 
@@ -227,9 +227,19 @@ public sealed partial class MediaToolsViewModel : ViewModelBase
 		CutOutput = SuggestCutOutput(CutInput);
 	}
 
-	private string? GetTimeRangeError()
+	private MediaToolFailure.InvalidTimeRange? GetTimeRangeError()
 	{
-		return TryParseTimeRange(CutStart, CutEnd, out _, out _) ? null : AppLanguage.Current.InvalidTimeRange;
+		return TryParseTimeRange(CutStart, CutEnd, out _, out _) ? null : new MediaToolFailure.InvalidTimeRange();
+	}
+
+	private void ShowRemuxError(ILocalizedFailure? failure)
+	{
+		(_remuxFailure, RemuxError) = (failure, failure?.DisplayText);
+	}
+
+	private void ShowCutError(ILocalizedFailure? failure)
+	{
+		(_cutFailure, CutError) = (failure, failure?.DisplayText);
 	}
 
 	private void UpdateFFmpegVersionText()

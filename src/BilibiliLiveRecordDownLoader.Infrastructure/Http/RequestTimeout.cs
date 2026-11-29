@@ -11,7 +11,7 @@ internal static class RequestTimeout
 
 	public static TimeoutException Translate(OperationCanceledException exception)
 	{
-		return new TimeoutException(AppLanguage.Current.RequestTimedOut, exception);
+		return new TimeoutException(new RequestFailure.TimedOut().DisplayText, exception);
 	}
 
 	public static async Task<T> ReportAsync<T>(Task<T> request)

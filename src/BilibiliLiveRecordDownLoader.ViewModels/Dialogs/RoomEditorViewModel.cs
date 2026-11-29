@@ -5,6 +5,9 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 	private readonly RoomSettingsDto _original;
 	private readonly Func<RoomSettingsDto, CancellationToken, Task> _submit;
 
+	// 切换语言后按它重新生成 ErrorMessage
+	private ILocalizedFailure? _error;
+
 	public RoomEditorViewModel(RoomSettingsDto? existing, AppSettingsDto globalSettings, Func<RoomSettingsDto, CancellationToken, Task> submit)
 	{
 		_submit = submit;
@@ -76,10 +79,12 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 			(text =>
 				{
 					RoomIdError = string.IsNullOrWhiteSpace(text) || TryParseRoomId(text, out _) ? null : AppLanguage.Current.InvalidRoomId;
-					ErrorMessage = null;
+					ShowError(null);
 				}
 			)
 			.DisposeWith(Disposables);
+
+		OnLanguageChanged(() => ErrorMessage = _error?.DisplayText);
 	}
 
 	public bool IsNew { get; }
@@ -209,7 +214,7 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 			StreamIdleTimeout = TimeSpan.FromSeconds((double)StreamIdleTimeoutSeconds)
 		};
 
-		ErrorMessage = null;
+		ShowError(null);
 		IsBusy = true;
 
 		try
@@ -223,12 +228,17 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 		}
 		catch (Exception exception) when (exception is not OperationCanceledException)
 		{
-			ErrorMessage = exception.Message;
+			ShowError(ExceptionFailure.Of(exception));
 		}
 		finally
 		{
 			IsBusy = false;
 		}
+	}
+
+	private void ShowError(ILocalizedFailure? failure)
+	{
+		(_error, ErrorMessage) = (failure, failure?.DisplayText);
 	}
 
 	private static bool TryParseRoomId(string? text, out long roomId)

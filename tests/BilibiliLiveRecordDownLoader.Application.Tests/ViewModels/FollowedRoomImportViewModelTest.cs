@@ -248,6 +248,54 @@ public sealed class FollowedRoomImportViewModelTest
 		}
 	}
 
+	// 其他异常只有消息原文，切换语言后不变
+	[Test]
+	[NotInParallel]
+	public async Task UnexpectedFailuresKeepTheirMessagesAfterALanguageSwitchAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		FakeRoomAppService rooms = new(Followed) { Failure = new InvalidOperationException("加载失败"), AddRange = static _ => throw new IOException("磁盘已满") };
+		using FollowedRoomImportViewModel failedLoading = Open(rooms);
+		rooms.Failure = null;
+		using FollowedRoomImportViewModel failedImport = Open(rooms);
+		Select(failedImport, 7777);
+		await failedImport.ImportCommand.Execute().ToTask(cancellationToken);
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		await Assert.That((failedLoading.LoadError, failedImport.ErrorMessage)).IsEqualTo(("加载失败", "磁盘已满"));
+	}
+
+	[Test]
+	[NotInParallel]
+	public async Task ClearedErrorsStayClearedAfterALanguageSwitchAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		int imports = 0;
+		FakeRoomAppService rooms = new(Followed)
+		{
+			Failure = new UserFriendlyException(new RoomLookupFailure.RateLimited()),
+			AddRange = settings => ++imports is 1 ? throw new UserFriendlyException(new RoomLookupFailure.RateLimited()) : [.. settings.Select(static item => new RoomAddResult.Added(item.RoomId))]
+		};
+		using FollowedRoomImportViewModel dialog = Open(rooms);
+		string? loadError = dialog.LoadError;
+		rooms.Failure = null;
+		((ICommand)dialog.ReloadCommand).Execute(null);
+		Select(dialog, 7777);
+		await dialog.ImportCommand.Execute().ToTask(cancellationToken);
+		string? importError = dialog.ErrorMessage;
+		await dialog.ImportCommand.Execute().ToTask(cancellationToken);
+		string shown = AppLanguage.Current.RequestRateLimited;
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That((loadError, importError)).IsEqualTo((shown, shown));
+			await Assert.That((dialog.LoadError, dialog.ErrorMessage)).IsEqualTo((null, null));
+		}
+	}
+
 	private static FollowedRoomImportViewModel Open(FakeRoomAppService rooms, RecordingNotifications? notifications = null, Action? showLogin = null)
 	{
 		FollowedRoomImportViewModel dialog = new(rooms, notifications ?? new RecordingNotifications(), showLogin ?? (static () => { }));

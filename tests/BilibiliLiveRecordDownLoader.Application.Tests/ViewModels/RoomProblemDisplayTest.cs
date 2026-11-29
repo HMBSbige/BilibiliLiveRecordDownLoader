@@ -42,6 +42,30 @@ public sealed class RoomProblemDisplayTest
 		yield return new(static () => (new RoomProblem.Other("请求超时"), "请求超时"), DisplayName: "exception message");
 	}
 
+	public static IEnumerable<TestDataRow<Func<(EndpointFailure Failure, string Expected)>>> EndpointFailureCases()
+	{
+		yield return new(static () => (new EndpointFailure.StreamEnded(), AppLanguage.Current.RecordingStreamEnded), DisplayName: "stream ended");
+		yield return new(static () => (new EndpointFailure.StreamRestarted(), AppLanguage.Current.RecordingStreamRestarted), DisplayName: "new timeline");
+		yield return new(static () => (new EndpointFailure.Idle(TimeSpan.FromSeconds(1.5)), AppLanguage.Current.RecordingStreamIdle.ToString(TimeSpan.FromSeconds(1.5).TotalSeconds.ToString("0.#", AppLanguage.FormatCulture))), DisplayName: "idle");
+		yield return new(static () => (new EndpointFailure.TimedOut(), AppLanguage.Current.RecordingConnectionTimedOut), DisplayName: "connection timed out");
+		yield return new(static () => (new EndpointFailure.WriteFailed(new RecordingWriteFailure.StalledOnStop(64)), AppLanguage.Current.RecordingWriteStalledOnStop.ToString(64.ToString(AppLanguage.FormatCulture))), DisplayName: "write failed");
+		yield return new(static () => (new EndpointFailure.Other("connection reset"), "connection reset"), DisplayName: "exception message");
+	}
+
+	[Test]
+	[MethodDataSource(nameof(ProblemCases))]
+	public async Task ProblemDescribesItselfWithItsResourceTextAsync(RoomProblem problem, string expected)
+	{
+		await Assert.That(problem.DisplayText).IsEqualTo(expected);
+	}
+
+	[Test]
+	[MethodDataSource(nameof(EndpointFailureCases))]
+	public async Task EndpointFailureDescribesItselfWithItsResourceTextAsync(EndpointFailure failure, string expected)
+	{
+		await Assert.That(failure.DisplayText).IsEqualTo(expected);
+	}
+
 	[Test]
 	[MethodDataSource(nameof(ProblemCases))]
 	public async Task ProblemIsShownWithItsResourceTextAsync(RoomProblem problem, string expected)

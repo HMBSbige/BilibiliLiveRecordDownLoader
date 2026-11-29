@@ -11,8 +11,8 @@ public sealed partial class DanmakuFileViewModel : ViewModelBase
 	private bool _isComplete;
 	private IReadOnlyList<DanmakuHighlightDto> _highlights;
 
-	// 消息按这个原因生成时，切换语言后跟着重新生成
-	private MediaFailure? _messageFailure;
+	// 消息是失败的原因时，切换语言后按它重新生成；其他消息仍是显示那一刻的文本
+	private ILocalizedFailure? _messageFailure;
 
 	public DanmakuFileViewModel(DanmakuFileDto file, IDanmakuAppService danmaku)
 	{
@@ -104,7 +104,7 @@ public sealed partial class DanmakuFileViewModel : ViewModelBase
 	[ReactiveCommand(CanExecute = nameof(CanRegenerate))]
 	private async Task RegenerateAsync(CancellationToken cancellationToken)
 	{
-		(Message, _messageFailure) = (null, null);
+		ClearMessage();
 		IsBusy = true;
 
 		try
@@ -112,16 +112,17 @@ public sealed partial class DanmakuFileViewModel : ViewModelBase
 			DanmakuOffsetResult result = await _danmaku.ChangeOffsetAsync(Path, ConfigValues.DanmakuOffsetFromSeconds(OffsetSeconds), cancellationToken);
 			Load(await _danmaku.OpenFileAsync(Path, cancellationToken));
 
-			(Message, MessageType) = result switch
+			(string text, AppNotificationType type) = result switch
 			{
 				DanmakuOffsetResult.Updated { Subtitle: null } => (AppLanguage.Current.DanmakuOffsetSaved, AppNotificationType.Success),
 				DanmakuOffsetResult.Updated => (AppLanguage.Current.DanmakuSubtitleRegenerated, AppNotificationType.Success),
 				DanmakuOffsetResult.SubtitleNotWritten notWritten => (AppLanguage.Current.DanmakuSubtitleNotWritten.ToString(System.IO.Path.GetFileName(notWritten.Subtitle), notWritten.Error), AppNotificationType.Warning)
 			};
+			ShowMessage(text, type);
 		}
 		catch (UserFriendlyException exception)
 		{
-			ShowError(exception);
+			ShowMessage(exception.Failure.DisplayText, AppNotificationType.Error, exception.Failure);
 		}
 		finally
 		{
@@ -132,22 +133,28 @@ public sealed partial class DanmakuFileViewModel : ViewModelBase
 	[ReactiveCommand(CanExecute = nameof(CanExport))]
 	private async Task ExportHighlightAsync(DanmakuHighlightViewModel highlight, CancellationToken cancellationToken)
 	{
-		(Message, _messageFailure) = (null, null);
+		ClearMessage();
 
 		try
 		{
 			string output = await _danmaku.QueueHighlightExportAsync(Path, highlight.Highlight, cancellationToken);
-			(Message, MessageType) = (AppLanguage.Current.HighlightExportQueued.ToString(System.IO.Path.GetFileName(output)), AppNotificationType.Success);
+			ShowMessage(AppLanguage.Current.HighlightExportQueued.ToString(System.IO.Path.GetFileName(output)), AppNotificationType.Success);
 		}
 		catch (UserFriendlyException exception)
 		{
-			ShowError(exception);
+			ShowMessage(exception.Failure.DisplayText, AppNotificationType.Error, exception.Failure);
 		}
 	}
 
-	private void ShowError(UserFriendlyException exception)
+	// 重新生成和导出可以同时进行，后到的消息无论成败都要换掉原因，否则切换语言时会把旧错误换回来
+	private void ShowMessage(string text, AppNotificationType type, ILocalizedFailure? failure = null)
 	{
-		(Message, MessageType, _messageFailure) = (exception.Message, AppNotificationType.Error, (exception as MediaFailureException)?.Failure);
+		(Message, MessageType, _messageFailure) = (text, type, failure);
+	}
+
+	private void ClearMessage()
+	{
+		(Message, _messageFailure) = (null, null);
 	}
 
 	[MemberNotNull(nameof(_all), nameof(_source), nameof(_highlights))]
