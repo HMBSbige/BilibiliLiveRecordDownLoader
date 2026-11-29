@@ -15,8 +15,7 @@ public interface ILiveAccountApi
 	/// <returns>旧 Cookie 在 <see cref="ConfirmCookieRefreshAsync"/> 之前仍然有效</returns>
 	Task<LoginCredentials> RefreshCookieAsync(string cookie, string refreshToken, CookieRefreshInfo info, CancellationToken cancellationToken);
 
-	/// <param name="cookie">续期得到的新 Cookie</param>
-	/// <param name="previousRefreshToken">续期之前的 refresh_token</param>
+	/// <summary><paramref name="cookie"/> 是续期得到的新 Cookie，<paramref name="previousRefreshToken"/> 是续期之前的 refresh_token</summary>
 	Task ConfirmCookieRefreshAsync(string cookie, string previousRefreshToken, CancellationToken cancellationToken);
 
 	Task LogoutAsync(string cookie, CancellationToken cancellationToken);

@@ -26,7 +26,7 @@ internal static partial class CorrespondPage
 	[GeneratedRegex("""<div id="1-name">\s*([^<\s]+)\s*</div>""")]
 	private static partial Regex RefreshCsrfPattern { get; }
 
-	/// <param name="timestamp">cookie/info 返回的服务器时间</param>
+	/// <summary><paramref name="timestamp"/> 是 cookie/info 返回的服务器时间</summary>
 	public static string CreatePath(long timestamp, RsaKey publicKey)
 	{
 		Span<byte> buffer = stackalloc byte[publicKey.ModulusLength];

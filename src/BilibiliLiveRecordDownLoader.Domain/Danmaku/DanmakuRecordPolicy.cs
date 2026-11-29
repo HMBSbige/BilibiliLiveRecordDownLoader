@@ -2,7 +2,7 @@ namespace BilibiliLiveRecordDownLoader.Domain.Danmaku;
 
 public static class DanmakuRecordPolicy
 {
-	/// <param name="time">相对弹幕文件开头的时间</param>
+	/// <summary><paramref name="time"/> 是相对弹幕文件开头的时间</summary>
 	/// <returns>不写进弹幕文件的消息为 null</returns>
 	public static DanmakuRecord? ToRecord(DanmakuMessage message, TimeSpan time, DanmakuProfile profile)
 	{

@@ -46,8 +46,10 @@ internal sealed class RecordingLoopHarness : IAsyncDisposable
 	private volatile bool _isLive = true;
 	private RoomConfig _settings;
 
-	/// <param name="streams">其中的 $SIGN 换成第几次请求候选流</param>
-	/// <param name="configure">在交给房间之前设置配置的初始值；之后要改配置用 <see cref="UpdateConfigAsync"/></param>
+	/// <summary>
+	/// <paramref name="streams"/> 里的 $SIGN 换成第几次请求候选流。
+	/// <paramref name="configure"/> 在交给房间之前设置配置的初始值；之后要改配置用 <see cref="UpdateConfigAsync"/>
+	/// </summary>
 	public RecordingLoopHarness(CancellationToken cancellationToken, Func<string, Stream>? createFile = null, bool isNotificationEnabled = false, IRecordingRemuxQueue? remuxes = null, string streams = DefaultStreams, Func<HttpRequestMessage, HttpResponseMessage>? respondStream = null, Func<AppConfig, AppConfig>? configure = null)
 	{
 		_lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

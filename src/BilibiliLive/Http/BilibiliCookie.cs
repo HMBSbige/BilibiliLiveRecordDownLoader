@@ -10,7 +10,7 @@ public static class BilibiliCookie
 
 	private static readonly long MaxUnixSeconds = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
 
-	/// <param name="updates">登录或续期响应设置的条目</param>
+	/// <summary><paramref name="updates"/> 是登录或续期响应设置的条目</summary>
 	public static string Merge(string? cookie, string updates)
 	{
 		return CookieHeader.Merge(cookie, updates);

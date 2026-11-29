@@ -7,7 +7,7 @@ namespace BilibiliLiveRecordDownLoader.Infrastructure.Bilibili;
 // 查询房间时据此区分：平台拒绝的一批可以逐个重查；请求发不出去时继续请求只会更容易被风控拦截，所以不可达不能也用 LivePlatformException
 internal static class BilibiliExceptionTranslation
 {
-	/// <param name="isStatusBlocking">HTTP 412 是否算作风控拦截</param>
+	/// <summary><paramref name="isStatusBlocking"/> 表示 HTTP 412 是否算作风控拦截</summary>
 	/// <returns>不需要翻译时为 null；调用方取消也不翻译</returns>
 	public static Exception? Translate(Exception exception, bool isStatusBlocking)
 	{

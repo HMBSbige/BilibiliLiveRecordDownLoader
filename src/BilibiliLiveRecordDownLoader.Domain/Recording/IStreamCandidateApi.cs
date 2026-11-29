@@ -5,6 +5,6 @@ public interface IStreamCandidateApi
 {
 	Task<StreamListing> GetStreamCandidatesAsync(long roomId, long qn, CancellationToken cancellationToken);
 
-	/// <param name="qn">主播放列表按请求的画质给出不同的变体</param>
+	/// <summary>主播放列表按请求的画质 <paramref name="qn"/> 给出不同的变体</summary>
 	Task<IReadOnlyList<StreamCandidate.Variant>> GetMasterPlaylistVariantsAsync(long roomId, long qn, CancellationToken cancellationToken);
 }

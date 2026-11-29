@@ -2,9 +2,11 @@ namespace BilibiliLive.Streams;
 
 public static class LiveStreamReader
 {
-	/// <param name="connectTimeout">每个主机单独计时，打开 HLS 主机包括下载第一个分片；之后每次刷新 HLS 播放列表、每次下载分片收到响应头也受此限</param>
-	/// <param name="logger">记录 HLS 分片改从候选的哪个其他主机取到</param>
-	/// <param name="hostFailed">每个打开失败的主机调用一次；<see cref="StreamHostSelection.FastestResponse"/> 时可能被并发调用</param>
+	/// <summary>
+	/// <paramref name="connectTimeout"/> 每个主机单独计时，打开 HLS 主机包括下载第一个分片；之后每次刷新 HLS 播放列表、每次下载分片收到响应头也受此限。
+	/// <paramref name="logger"/> 记录 HLS 分片改从候选的哪个其他主机取到。
+	/// <paramref name="hostFailed"/> 对每个打开失败的主机调用一次；<see cref="StreamHostSelection.FastestResponse"/> 时可能被并发调用
+	/// </summary>
 	public static Task<LiveStreamSession> OpenAsync(HttpClient httpClient, LiveStreamCandidate candidate, StreamHostSelection selection, TimeSpan connectTimeout, ILogger logger, Action<Uri, Exception>? hostFailed = null, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(httpClient);

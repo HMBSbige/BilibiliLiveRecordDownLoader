@@ -5,4 +5,8 @@
   <ItemGroup>
     <ProjectReference Include="..\BilibiliLiveRecordDownLoader.Domain.Shared\BilibiliLiveRecordDownLoader.Domain.Shared.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="..\BannedSymbols.txt" />
+  </ItemGroup>
 </Project>

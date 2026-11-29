@@ -2,7 +2,7 @@ namespace BilibiliLive.Streams;
 
 internal static class HostSelector
 {
-	/// <param name="open">第二个参数是其他主机，按尝试顺序从这个主机之后轮转</param>
+	/// <summary><paramref name="open"/> 的第二个参数是其他主机，按尝试顺序从这个主机之后轮转</summary>
 	public static async Task<T> OpenAsync<T>(IReadOnlyList<Uri> urls, StreamHostSelection selection, Func<Uri, IReadOnlyList<Uri>, CancellationToken, Task<T>> open, Random random, CancellationToken cancellationToken) where T : class, IAsyncDisposable
 	{
 		if (urls.Count is 0)

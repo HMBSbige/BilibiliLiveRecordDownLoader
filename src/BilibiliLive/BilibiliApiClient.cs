@@ -137,7 +137,7 @@ public sealed class BilibiliApiClient
 		return StreamCandidates.Select(data);
 	}
 
-	/// <param name="qn">原画及以下的档位总会列出；高于原画的档位要用对应的 qn 请求才会列出，例如原画真彩要用 25000，实测用杜比的 30000 请求时不列它</param>
+	/// <summary>原画及以下的档位总会列出；高于原画的档位要用对应的 <paramref name="qn"/> 请求才会列出，例如原画真彩要用 25000，实测用杜比的 30000 请求时不列它</summary>
 	/// <remarks>mid 本应是请求者的 uid，但接口不拿它核对登录，所以填 0，请求也不带登录 Cookie</remarks>
 	public async Task<IReadOnlyList<LiveStreamCandidate.Variant>> GetMasterPlaylistVariantsAsync(long roomId, long qn, CancellationToken cancellationToken = default)
 	{
@@ -250,8 +250,7 @@ public sealed class BilibiliApiClient
 		return data.RefreshToken is { Length: > 0 } ? ReadCredentials(response, data.RefreshToken) : throw new BilibiliApiException("The cookie refresh response contains no refresh token.");
 	}
 
-	/// <param name="cookie">续期得到的新 Cookie</param>
-	/// <param name="previousRefreshToken">续期之前的 refresh_token</param>
+	/// <summary><paramref name="cookie"/> 是续期得到的新 Cookie</summary>
 	public async Task ConfirmCookieRefreshAsync(string cookie, string previousRefreshToken, CancellationToken cancellationToken = default)
 	{
 		using HttpRequestMessage request = CreatePost(new Uri($"{PassportApi}confirm/refresh"), cookie, [new("csrf", BilibiliCookie.GetCsrf(cookie)), new("refresh_token", previousRefreshToken)]);

@@ -4,10 +4,8 @@ namespace BilibiliLiveRecordDownLoader.Domain.Accounts;
 
 /// <summary>
 /// 当前的登录会话。refresh_token 只能续期签发它的那个会话，过期时间也只属于那个会话，
-/// 所以换会话时三项要一起换；三项都原样保留手改配置里的值，包括没有 Cookie 却有 refresh_token 的情况
+/// 所以换会话时三项要一起换；三项都原样保留手改配置里的值，包括没有 Cookie 却有 refresh_token 的情况。
 /// </summary>
-/// <param name="RefreshToken">只有扫码登录才有，续期 Cookie 要用</param>
-/// <param name="ExpiresAt">扫码登录或续期时 SESSDATA 的过期时间</param>
 public sealed record LoginSession(string? Cookie, string? RefreshToken, DateTimeOffset? ExpiresAt)
 {
 	public static LoginSession Empty { get; } = new(null, null, null);

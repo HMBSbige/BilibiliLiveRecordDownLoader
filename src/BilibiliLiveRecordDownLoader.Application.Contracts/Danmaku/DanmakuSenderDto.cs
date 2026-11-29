@@ -1,7 +1,7 @@
 namespace BilibiliLiveRecordDownLoader.Application.Contracts.Danmaku;
 
-/// <param name="UserId">匿名连接收到打码的消息时为 0</param>
+/// <summary>匿名连接收到打码的消息时 <paramref name="UserId"/> 为 0</summary>
 public sealed record DanmakuSenderDto(long UserId, string Name, GuardLevel GuardLevel, DanmakuMedalDto? Medal);
 
-/// <param name="Color">十进制 RGB</param>
+/// <summary><paramref name="Color"/> 是十进制 RGB</summary>
 public sealed record DanmakuMedalDto(int Level, string Name, int Color, bool IsLit);

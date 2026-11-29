@@ -15,4 +15,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="BilibiliLiveRecordDownLoader.Application.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="..\BannedSymbols.txt" />
+  </ItemGroup>
 </Project>

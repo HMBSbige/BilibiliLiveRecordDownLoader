@@ -57,8 +57,10 @@ internal sealed partial class HlsStreamSession : LiveStreamSession
 
 	public override long MissedSegments => Interlocked.Read(ref _missedSegments);
 
-	/// <param name="fallbacks">同一路流的其他节点，按尝试顺序排列；分片在 <paramref name="uri"/> 上重试用尽后到这些节点取</param>
-	/// <param name="requestTimeout">限制之后每次刷新播放列表的全程，以及每次下载分片直到收到响应头的时长</param>
+	/// <summary>
+	/// <paramref name="fallbacks"/> 是同一路流的其他节点，按尝试顺序排列；分片在 <paramref name="uri"/> 上重试用尽后到这些节点取。
+	/// <paramref name="requestTimeout"/> 限制之后每次刷新播放列表的全程，以及每次下载分片直到收到响应头的时长
+	/// </summary>
 	public static async Task<LiveStreamSession> OpenAsync(HttpClient httpClient, Uri uri, IReadOnlyList<Uri> fallbacks, TimeSpan requestTimeout, TimeProvider timeProvider, ILogger logger, CancellationToken cancellationToken)
 	{
 		PlaylistSnapshot snapshot = await FetchPlaylistAsync(httpClient, uri, cancellationToken).ConfigureAwait(false);
