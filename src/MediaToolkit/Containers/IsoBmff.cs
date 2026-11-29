@@ -354,7 +354,6 @@ internal static class IsoBmff
 		return true;
 	}
 
-	// trak 里 stsd 的内容，找不到时为空
 	private static ReadOnlySpan<byte> FindSampleDescriptions(ReadOnlySpan<byte> trak)
 	{
 		return TryFindBox(trak, BoxType.Mdia, out ReadOnlySpan<byte> mdia) && TryFindBox(mdia, BoxType.Minf, out ReadOnlySpan<byte> minf) && TryFindBox(minf, BoxType.Stbl, out ReadOnlySpan<byte> stbl) && TryFindBox(stbl, BoxType.Stsd, out ReadOnlySpan<byte> stsd) ? stsd : default;

@@ -101,7 +101,7 @@ internal sealed partial class RecordingPostProcessor(IDanmakuFileStore danmakuFi
 		}
 	}
 
-	// 返回失败原因；转封装任务自身的失败已由任务队列记录
+	// 转封装任务自身的失败已由任务队列记录
 	private async Task<PostProcessFailure?> ProcessCoreAsync(string path, RecordingProfile profile, DanmakuSegment? danmaku, DanmakuProfile danmakuProfile)
 	{
 		try

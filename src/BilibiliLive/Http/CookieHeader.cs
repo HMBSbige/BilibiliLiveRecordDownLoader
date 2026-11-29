@@ -57,7 +57,6 @@ internal static class CookieHeader
 		return ParseSetCookie(setCookieHeaders).LastOrDefault(cookie => cookie.Name == name)?.Expires;
 	}
 
-	// 原有条目保持顺序，同名的换成新值，新的追加在后面
 	public static string Merge(string? cookie, string updates)
 	{
 		OrderedDictionary<string, string> cookies = [];

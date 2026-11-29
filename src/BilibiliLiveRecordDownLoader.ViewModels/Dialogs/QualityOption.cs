@@ -5,7 +5,6 @@ public sealed record QualityOption(StreamQuality? Quality)
 {
 	public static QualityOption Custom { get; } = new((StreamQuality?)null);
 
-	// 从高到低，最后是哔哩哔哩默认和自定义
 	public static IReadOnlyList<QualityOption> All { get; } =
 	[
 		new(StreamQuality.Dolby),

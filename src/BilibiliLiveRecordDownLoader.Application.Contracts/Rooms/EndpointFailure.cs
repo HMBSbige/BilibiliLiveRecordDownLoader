@@ -2,7 +2,6 @@ using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 
 namespace BilibiliLiveRecordDownLoader.Application.Contracts.Rooms;
 
-// 一条线路打不开或很快断开的原因
 public closed record EndpointFailure : ILocalizedFailure
 {
 	public sealed record StreamEnded : EndpointFailure;
@@ -17,7 +16,6 @@ public closed record EndpointFailure : ILocalizedFailure
 
 	public sealed record WriteFailed(RecordingWriteFailure Failure) : EndpointFailure;
 
-	// Message 是异常消息原文
 	public sealed record Other(string Message) : EndpointFailure;
 
 	public string DisplayText => this switch

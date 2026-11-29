@@ -83,14 +83,12 @@ public static class VideoResolutionProbe
 					continue;
 				}
 
-				// 只看第一条视频轨
 				return await FindAsync(mdia, BoxType.Minf) is { } minf && await FindAsync(minf, BoxType.Stbl) is { } stbl && await FindAsync(stbl, BoxType.Stsd) is { } stsd ? IsoBmff.ReadVisualSampleEntrySize(await ReadContentAsync(stsd)) : null;
 			}
 
 			return null;
 		}
 
-		// 返回 parent 里第一个 type 盒子的内容范围
 		private async Task<Box?> FindAsync(Box parent, uint type)
 		{
 			for (long offset = parent.Start; offset + 8 <= parent.End;)
@@ -135,7 +133,6 @@ public static class VideoResolutionProbe
 			return null;
 		}
 
-		// 太大或没读满时返回空，按读不出内容处理
 		private async Task<byte[]> ReadContentAsync(Box box)
 		{
 			if (box.End - box.Start > MaxLeafLength)

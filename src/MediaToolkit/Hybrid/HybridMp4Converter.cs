@@ -8,7 +8,6 @@ public closed record HybridConversionResult
 	// RetimedSamples 是解码时间往回走、推到上一个样本之后的样本数
 	public sealed record Converted(long WrittenBytes, long DroppedSamples, long RetimedSamples) : HybridConversionResult;
 
-	// 开头的 moov 不是分片的，什么都不做
 	public sealed record AlreadyPlain : HybridConversionResult;
 
 	// 结构不支持或新 moov 没通过校验；开头和录下的数据都没动，追加的尾巴截不掉时会留在末尾，文件仍是能播放的分片 MP4

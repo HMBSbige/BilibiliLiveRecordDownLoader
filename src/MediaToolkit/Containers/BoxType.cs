@@ -54,7 +54,6 @@ internal static class BoxType
 	public const uint Saio = 's' << 24 | 'a' << 16 | 'i' << 8 | 'o';
 	public const uint Subs = 's' << 24 | 'u' << 16 | 'b' << 8 | 's';
 
-	// 样本项和其中的解码器配置
 	public const uint Avc1 = 'a' << 24 | 'v' << 16 | 'c' << 8 | '1';
 	public const uint Avc3 = 'a' << 24 | 'v' << 16 | 'c' << 8 | '3';
 	public const uint AvcC = 'a' << 24 | 'v' << 16 | 'c' << 8 | 'C';

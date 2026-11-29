@@ -54,7 +54,6 @@ internal sealed class TrackIndex(uint trackId, TrackKind kind, uint timescale, l
 	// 最早的显示时间；init 段的编辑列表不显示更早的部分
 	public long PresentationStart { get; private set; } = long.MaxValue;
 
-	// 显示时间加时长，最晚的那个
 	public long PresentationEnd { get; private set; } = long.MinValue;
 
 	public ChunkedList<uint> Sizes { get; } = new();

@@ -53,7 +53,6 @@ internal static class MasterPlaylistVariants
 		return [.. variants.Select(static variant => new LiveStreamCandidate.Variant(variant.Key.Codec, variant.Key.Qn, variant.Value.Name, variant.Value.Urls) { StreamName = LiveStreamName.Parse(variant.Value.Urls[0].AbsolutePath) })];
 	}
 
-	// 同一个地址只留一次，名称取第一个给出的
 	private static void Add(OrderedDictionary<(StreamCodec Codec, long Qn), (string? Name, List<Uri> Urls)> variants, (StreamCodec Codec, long Qn) key, string? name, Uri uri)
 	{
 		if (!variants.TryGetValue(key, out (string? Name, List<Uri> Urls) variant, out int index))

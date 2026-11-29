@@ -11,7 +11,6 @@ internal sealed class SwitchableWebProxy(IWebProxy systemProxy, IAppConfigReader
 		set => systemProxy.Credentials = value;
 	}
 
-	// 配置加载之前不走代理
 	private bool Enabled => configReader.LoadedConfig?.UseSystemProxy is true;
 
 	public Uri? GetProxy(Uri destination)
