@@ -5,6 +5,8 @@ namespace BilibiliLiveRecordDownLoader.Desktop;
 
 internal sealed partial class SingleInstance : IDisposable
 {
+	private const int NameHashLength = 12;
+
 	private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(2);
 	private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
 
@@ -18,28 +20,19 @@ internal sealed partial class SingleInstance : IDisposable
 		// 用哈希缩短名称，Unix 域套接字路径有长度限制
 		// 命名管道不按会话隔离，名称不带会话时后启动的会话建不了管道
 		string scope = OperatingSystem.IsWindows() ? $"{id}\0{Environment.UserName}\0{GetSessionId()}" : $"{id}\0{Environment.UserName}";
-		byte[] buffer = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(scope.Length));
-		Span<byte> hash = stackalloc byte[PlatformSha256.HashLength];
+		byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Max(Encoding.UTF8.GetMaxByteCount(scope.Length), NameHashLength));
 
 		try
 		{
-			ReadOnlySpan<byte> utf8 = buffer.AsSpan(0, Encoding.UTF8.GetBytes(scope, buffer));
-
-			if (PlatformSha256.IsPreferredFor(utf8.Length))
-			{
-				PlatformSha256.HashData(utf8, hash);
-			}
-			else
-			{
-				HashAlgorithm<Sha256Core>.HashData(utf8, hash);
-			}
+			int length = Encoding.UTF8.GetBytes(scope, buffer);
+			Span<byte> hash = buffer.AsSpan(0, NameHashLength);
+			Blake3HashAlgorithm.HashData(buffer.AsSpan(0, length), hash);
+			_name = Convert.ToHexStringLower(hash);
 		}
 		finally
 		{
 			ArrayPool<byte>.Shared.Return(buffer);
 		}
-
-		_name = Convert.ToHexStringLower(hash.Slice(0, 12));
 
 		// Unix 上的“会话”是进程会话，不同终端启动的进程互不相同
 		_mutex = new Mutex(false, _name, new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = OperatingSystem.IsWindows() });
