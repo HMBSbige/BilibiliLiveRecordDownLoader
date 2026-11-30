@@ -8,8 +8,11 @@ internal sealed class FakeDisk
 	private TaskCompletionSource? _stall;
 	private bool _isFull;
 	private int _writes;
+	private int _stuckWrites;
 
 	public int Writes => Volatile.Read(ref _writes);
+
+	public int StuckWrites => Volatile.Read(ref _stuckWrites);
 
 	public void Fill()
 	{
@@ -61,7 +64,16 @@ internal sealed class FakeDisk
 
 		if (stall is not null)
 		{
-			await stall.WaitAsync(cancellationToken);
+			Interlocked.Increment(ref _stuckWrites);
+
+			try
+			{
+				await stall.WaitAsync(cancellationToken);
+			}
+			finally
+			{
+				Interlocked.Decrement(ref _stuckWrites);
+			}
 		}
 
 		lock (_lock)

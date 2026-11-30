@@ -517,9 +517,9 @@ public sealed class RoomRecordingLoopTest
 
 		StreamRequest stuck = await loop.NextStreamAsync();
 		await stuck.AcceptAsync();
-		await stuck.CopyStarted;
 		Task streaming = stuck.StreamUntilClosedAsync();
 
+		await loop.WaitUntilAsync(() => disk.StuckWrites > 0, "a write is stuck on the disk");
 		loop.Settings = loop.Settings with { IsRecordingEnabled = false };
 		await loop.WaitUntilAsync(static snapshot => snapshot.RecordStatus is RecordStatus.Idle);
 		await streaming;
