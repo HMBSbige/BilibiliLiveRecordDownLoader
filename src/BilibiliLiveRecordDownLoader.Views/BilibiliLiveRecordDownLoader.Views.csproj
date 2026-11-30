@@ -10,6 +10,7 @@
     <PackageReference Include="FluentIcons.Avalonia" />
     <PackageReference Include="QRCoder" />
     <PackageReference Include="ReactiveUI.Avalonia.Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="RunAtStartup" />
     <PackageReference Include="Serilog" />
     <PackageReference Include="Serilog.Extensions.Logging" />
     <PackageReference Include="Serilog.Sinks.Async" />
