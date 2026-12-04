@@ -1,0 +1,24 @@
+name: Stale
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  issues: write
+
+jobs:
+  stale:
+    name: Close stale issues
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/stale@v11
+        with:
+          only-labels: Needs more info
+          days-before-issue-stale: 14
+          days-before-issue-close: 7
+          days-before-pr-stale: -1
+          days-before-pr-close: -1
+          stale-issue-message: 14 天内没有收到补充信息，已标记为 Stale。7 天内仍无回复将自动关闭。
+          close-issue-message: 由于缺少必要信息，此 issue 已关闭。
