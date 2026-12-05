@@ -1,10 +1,12 @@
 global using Avalonia;
+global using Avalonia.Media;
 global using Avalonia.Vulkan;
 global using BilibiliLiveRecordDownLoader.Domain.Shared;
 global using BilibiliLiveRecordDownLoader.Views;
 global using BilibiliLiveRecordDownLoader.Views.Infrastructure;
 global using CryptoBase.Hashes.Blake3;
 global using Microsoft.Win32.SafeHandles;
+global using SkiaSharp;
 global using System.IO.Pipes;
 global using System.Runtime.InteropServices;
 global using System.Runtime.Versioning;
