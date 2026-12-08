@@ -1,4 +1,3 @@
-using CryptoBase.Hashes;
 using CryptoBase.Hashes.MD5;
 using System.Buffers;
 using System.Diagnostics;
@@ -45,14 +44,14 @@ internal static class WbiSigner
 
 		string query = string.Join('&', all.Select(static p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(RemoveReservedChars(p.Value))}"));
 
-		Span<byte> hash = stackalloc byte[HashAlgorithm<MD5Core>.HashLength];
+		Span<byte> hash = stackalloc byte[MD5Core.HashLength];
 		byte[] buffer = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(query.Length + mixinKey.Length));
 
 		try
 		{
 			int length = Encoding.UTF8.GetBytes(query, buffer);
 			length += Encoding.UTF8.GetBytes(mixinKey, buffer.AsSpan(length));
-			HashAlgorithm<MD5Core>.HashData(buffer.AsSpan(0, length), hash);
+			MD5Core.HashData(buffer.AsSpan(0, length), hash);
 		}
 		finally
 		{

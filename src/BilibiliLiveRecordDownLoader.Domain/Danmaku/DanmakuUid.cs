@@ -1,4 +1,3 @@
-using CryptoBase.Hashes;
 using CryptoBase.Hashes.Crc32;
 using System.Buffers.Binary;
 
@@ -21,8 +20,8 @@ public static class DanmakuUid
 
 	private static uint Crc32(ReadOnlySpan<byte> data)
 	{
-		Span<byte> hash = stackalloc byte[HashAlgorithm<Crc32Core>.HashLength];
-		HashAlgorithm<Crc32Core>.HashData(data, hash);
+		Span<byte> hash = stackalloc byte[Crc32Core.HashLength];
+		Crc32Core.HashData(data, hash);
 		return BinaryPrimitives.ReadUInt32BigEndian(hash);
 	}
 }

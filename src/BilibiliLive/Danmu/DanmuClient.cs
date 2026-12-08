@@ -1,6 +1,5 @@
 using BilibiliLive.Api;
 using BilibiliLive.Http;
-using CryptoBase.Hashes;
 using CryptoBase.Hashes.Sha2;
 using CryptoBase.Platform;
 using System.Buffers;
@@ -180,7 +179,7 @@ public sealed partial class DanmuClient(BilibiliApiClient apiClient, BilibiliIde
 			}
 			else
 			{
-				HashAlgorithm<Sha256Core>.HashData(utf8, hash);
+				Sha256Core.HashData(utf8, hash);
 			}
 
 			return Convert.ToHexString(hash);

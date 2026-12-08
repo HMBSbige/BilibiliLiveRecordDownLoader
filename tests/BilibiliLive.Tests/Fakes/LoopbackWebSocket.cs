@@ -1,4 +1,3 @@
-using CryptoBase.Hashes;
 using CryptoBase.Hashes.Sha1;
 using System.Net;
 using System.Net.Http.Headers;
@@ -18,8 +17,8 @@ internal static class LoopbackWebSocket
 		Span<byte> input = stackalloc byte[key.Length + AcceptGuid.Length];
 		int length = Encoding.ASCII.GetBytes(key, input);
 		AcceptGuid.CopyTo(input.Slice(length));
-		Span<byte> hash = stackalloc byte[HashAlgorithm<Sha1Core>.HashLength];
-		HashAlgorithm<Sha1Core>.HashData(input, hash);
+		Span<byte> hash = stackalloc byte[Sha1Core.HashLength];
+		Sha1Core.HashData(input, hash);
 		string accept = Convert.ToBase64String(hash);
 
 		using Socket listener = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
