@@ -7,23 +7,23 @@
     <GlobalPackageReference Include="MinVer" Version="8.0.0" />
   </ItemGroup>
   <ItemGroup>
-    <PackageVersion Include="Avalonia" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Desktop" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Headless" Version="12.2.1" />
-    <PackageVersion Include="Avalonia.Themes.Fluent2" Version="12.2.1" />
+    <PackageVersion Include="Avalonia" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Headless" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Themes.Fluent2" Version="12.2.2" />
     <PackageVersion Include="ChsBuffer.Angle.Static" Version="2.1.27548.3" />
-    <PackageVersion Include="ChsBuffer.Avalonia.Native.Static" Version="12.2.1.1" />
+    <PackageVersion Include="ChsBuffer.Avalonia.Native.Static" Version="12.2.2.1" />
     <PackageVersion Include="ChsBuffer.SkiaSharp.Static" Version="4.159.0.1" />
-    <PackageVersion Include="FluentIcons.Avalonia" Version="2.1.345" />
+    <PackageVersion Include="FluentIcons.Avalonia" Version="2.1.348" />
     <PackageVersion Include="HarfBuzzSharp" Version="15.0.0.100" />
     <PackageVersion Include="HarfBuzzSharp.NativeAssets.Linux" Version="15.0.0.100" />
     <PackageVersion Include="SkiaSharp" Version="4.159.0" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="4.159.0" />
   </ItemGroup>
   <ItemGroup>
-    <PackageVersion Include="ReactiveUI" Version="28.1.0" />
-    <PackageVersion Include="ReactiveUI.Avalonia.Microsoft.Extensions.DependencyInjection" Version="12.1.9" />
-    <PackageVersion Include="Splat.Serilog" Version="22.1.1" />
+    <PackageVersion Include="ReactiveUI" Version="29.0.1" />
+    <PackageVersion Include="ReactiveUI.Avalonia.Microsoft.Extensions.DependencyInjection" Version="12.2.0" />
+    <PackageVersion Include="Splat.Serilog" Version="23.1.0" />
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="Serilog" Version="4.4.2" />
@@ -33,19 +33,19 @@
     <PackageVersion Include="Serilog.Sinks.File" Version="8.0.0" />
   </ItemGroup>
   <ItemGroup>
-    <PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup>
-    <PackageVersion Include="CryptoBase" Version="11.0.0" />
+    <PackageVersion Include="CryptoBase" Version="12.0.0" />
     <PackageVersion Include="dotnetCampus.SourceLocalizations" Version="0.1.1-alpha.9" />
     <PackageVersion Include="HMBSbige.UpdateChecker" Version="12.0.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
-    <PackageVersion Include="QRCoder" Version="1.9.0" />
+    <PackageVersion Include="QRCoder" Version="1.10.0" />
     <PackageVersion Include="RunAtStartup" Version="6.0.0" />
     <PackageVersion Include="ThisAssembly.AssemblyInfo" Version="2.1.6" />
   </ItemGroup>
   <ItemGroup>
-    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
-    <PackageVersion Include="TUnit" Version="1.90.6" />
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
+    <PackageVersion Include="TUnit" Version="1.96.0" />
   </ItemGroup>
 </Project>
