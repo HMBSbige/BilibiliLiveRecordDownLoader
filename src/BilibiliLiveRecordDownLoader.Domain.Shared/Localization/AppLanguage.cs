@@ -5,8 +5,9 @@ namespace BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 [LocalizedConfiguration
 (
 	Default = "en",
-	EnsureKeysIdentical = true,
+	AreIdenticalKeysRequired = true,
 	GenerationMode = GenerationMode.Compiled,
+	DependencyMode = DependencyMode.NestedSource,
 	NotificationMode = NotificationMode.CurrentCulturePropertyChanged
 )]
 public static partial class AppLanguage
