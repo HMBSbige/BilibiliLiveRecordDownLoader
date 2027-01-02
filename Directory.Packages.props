@@ -3,6 +3,10 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
+    <GlobalPackageReference Include="DotNet.ReproducibleBuilds" Version="2.0.5" />
+    <GlobalPackageReference Include="MinVer" Version="8.0.0" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageVersion Include="Avalonia" Version="12.2.1" />
     <PackageVersion Include="Avalonia.Desktop" Version="12.2.1" />
     <PackageVersion Include="Avalonia.Headless" Version="12.2.1" />
@@ -34,10 +38,8 @@
   <ItemGroup>
     <PackageVersion Include="CryptoBase" Version="11.0.0" />
     <PackageVersion Include="dotnetCampus.SourceLocalizations" Version="0.1.1-alpha.9" />
-    <PackageVersion Include="DotNet.ReproducibleBuilds" Version="2.0.5" />
     <PackageVersion Include="HMBSbige.UpdateChecker" Version="12.0.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
-    <PackageVersion Include="MinVer" Version="8.0.0" />
     <PackageVersion Include="QRCoder" Version="1.9.0" />
     <PackageVersion Include="RunAtStartup" Version="6.0.0" />
     <PackageVersion Include="ThisAssembly.AssemblyInfo" Version="2.1.6" />
