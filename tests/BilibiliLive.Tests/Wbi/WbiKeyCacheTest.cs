@@ -60,7 +60,7 @@ public class WbiKeyCacheTest
 		using ApiClient api = Create(time);
 
 		await api.Client.GetDanmuServerInfoAsync(732, anonymous: false, cancellationToken);
-		time.Advance(-TimeSpan.FromDays(1));
+		time.AdjustTime(time.Start.AddDays(-1));
 		await api.Client.GetDanmuServerInfoAsync(732, anonymous: false, cancellationToken);
 
 		await Assert.That(api.Handler.RequestsTo(ApiPaths.Nav)).Count().IsEqualTo(2);
