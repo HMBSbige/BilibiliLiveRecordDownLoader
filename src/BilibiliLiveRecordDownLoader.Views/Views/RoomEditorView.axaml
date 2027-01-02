@@ -26,10 +26,10 @@
 
     <DockPanel>
         <StackPanel Classes="form dialogFooter">
-            <Border Classes="errorBanner" IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <Border Classes="errorBanner" DataContext="{Binding ErrorMessage}" IsVisible="{Binding Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                     <ic:FluentIcon Grid.Column="0" Icon="ErrorCircle" />
-                    <SelectableTextBlock Grid.Column="1" Text="{Binding ErrorMessage}" TextWrapping="Wrap" />
+                    <SelectableTextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" />
                 </Grid>
             </Border>
             <StackPanel Classes="toolbar" HorizontalAlignment="Right">

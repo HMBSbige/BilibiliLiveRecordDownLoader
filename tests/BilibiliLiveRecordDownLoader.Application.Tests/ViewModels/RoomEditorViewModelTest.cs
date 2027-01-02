@@ -220,6 +220,31 @@ public sealed class RoomEditorViewModelTest
 
 	[Test]
 	[NotInParallel]
+	public async Task OpenEditorUpdatesValidationAndPlaceholderWhenTheLanguageChangesAsync()
+	{
+		using AppLanguageScope language = new(English, English);
+		using RoomEditorViewModel editor = Open(null, out _, Global with { DanmakuOffset = TimeSpan.FromSeconds(1.5) });
+		editor.RoomIdText = "abc";
+		editor.SelectedQuality = QualityOption.Custom;
+		editor.CustomQnText = "-1";
+		(string Title, string? RoomId, string? Quality, string Offset) shown = default;
+		using IDisposable subscription = editor.WhenChanged
+			(
+				static editor => editor.Title,
+				static editor => editor.RoomIdError,
+				static editor => editor.CustomQnError,
+				static editor => editor.DanmakuOffsetPlaceholder,
+				static (title, roomId, quality, offset) => (title, roomId, quality, offset)
+			)
+			.Subscribe(text => shown = text);
+
+		AppLanguage.SetCurrent(Chinese, CultureInfo.GetCultureInfo("de-DE"));
+
+		await Assert.That(shown).IsEqualTo((AppLanguage.Current.AddRoom, AppLanguage.Current.InvalidRoomId, AppLanguage.Current.InvalidQn, AppLanguage.Current.InheritValue.ToString("1,5")));
+	}
+
+	[Test]
+	[NotInParallel]
 	public async Task ClearedSubmitFailureStaysClearedAfterALanguageSwitchAsync(CancellationToken cancellationToken)
 	{
 		using AppLanguageScope language = new(English, English);

@@ -9,8 +9,6 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 	private readonly List<FollowedRoomItemViewModel> _rooms = [];
 	private bool? _areAllVisibleSelected = false;
 	private bool _isSelectingVisible;
-	// 切换语言后按它们重新生成 ErrorMessage 和 LoadError
-	private ILocalizedFailure? _error;
 	private ILocalizedFailure? _loadError;
 
 	public FollowedRoomImportViewModel(IRoomAppService roomAppService, INotificationService notifications, Action showLogin)
@@ -85,9 +83,6 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 	[Reactive]
 	public partial string? LoadError { get; private set; }
 
-	[Reactive]
-	public partial string? ErrorMessage { get; private set; }
-
 	public bool? AreAllVisibleSelected
 	{
 		get => _areAllVisibleSelected;
@@ -141,7 +136,7 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 			return;
 		}
 
-		ShowError(null);
+		Error = null;
 		IsBusy = true;
 
 		try
@@ -181,7 +176,7 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 				return;
 			}
 
-			ShowError(new ImportFailures([.. failures]));
+			Error = new ImportFailures([.. failures]);
 			UpdateSelection();
 		}
 		// 房间服务只在房间已经随退出停止时抛这个异常，程序马上就关，不留提示
@@ -190,7 +185,7 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 		}
 		catch (Exception exception) when (exception is not OperationCanceledException)
 		{
-			ShowError(ExceptionFailure.Of(exception));
+			Error = ExceptionFailure.Of(exception);
 		}
 		finally
 		{
@@ -202,7 +197,7 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 	{
 		ClearRooms();
 		ShowLoadError(null);
-		ShowError(null);
+		Error = null;
 		State = FollowedRoomLoadState.Loading;
 		UpdateTexts();
 
@@ -271,7 +266,6 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 
 	private void UpdateTexts()
 	{
-		ErrorMessage = _error?.DisplayText;
 		LoadError = _loadError?.DisplayText;
 		HasRooms = _rooms.Count > 0;
 		HasVisibleRooms = VisibleRooms.Count > 0;
@@ -287,11 +281,6 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 		};
 
 		UpdateSelection();
-	}
-
-	private void ShowError(ILocalizedFailure? failure)
-	{
-		(_error, ErrorMessage) = (failure, failure?.DisplayText);
 	}
 
 	private void ShowLoadError(ILocalizedFailure? failure)

@@ -4,9 +4,7 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 {
 	private readonly RoomSettingsDto _original;
 	private readonly Func<RoomSettingsDto, CancellationToken, Task> _submit;
-
-	// 切换语言后按它重新生成 ErrorMessage
-	private ILocalizedFailure? _error;
+	private readonly decimal _globalDanmakuOffsetSeconds;
 
 	public RoomEditorViewModel(RoomSettingsDto? existing, AppSettingsDto globalSettings, Func<RoomSettingsDto, CancellationToken, Task> submit)
 	{
@@ -19,10 +17,10 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 		IsNotificationEnabled = _original.IsNotificationEnabled;
 		IsDanmakuEnabled = _original.IsDanmakuEnabled;
 		DanmakuOffsetSeconds = _original.DanmakuOffset is { } offset ? (decimal)offset.TotalSeconds : null;
-		DanmakuOffsetPlaceholder = AppLanguage.Current.InheritValue.ToString(((decimal)globalSettings.DanmakuOffset.TotalSeconds).ToString("0.###", CultureInfo.CurrentCulture));
+		_globalDanmakuOffsetSeconds = (decimal)globalSettings.DanmakuOffset.TotalSeconds;
 		// 手改配置或以后新增的画质不在选项里，按自定义显示它的 qn
 		SelectedQuality = QualityOptions.FirstOrDefault(option => option.Quality == _original.Quality) ?? QualityOption.Custom;
-		CustomQnText = SelectedQuality.Quality is null ? _original.Quality.Qn.ToString(CultureInfo.InvariantCulture) : string.Empty;
+		CustomQnText = IsCustomQuality ? _original.Quality.Qn.ToString(CultureInfo.InvariantCulture) : string.Empty;
 		ConvertToMp4 = new ChoiceOption(_original.ConvertToMp4);
 		DeleteAfterConvert = new ChoiceOption(_original.DeleteAfterConvert);
 		SplitMode = _original.SplitMode is { } splitMode ? new ChoiceOption(splitMode) : ChoiceOption.Inherit;
@@ -50,8 +48,6 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 			.Subscribe
 			(option =>
 				{
-					IsCustomQuality = option.Quality is null;
-
 					if (option.Quality is { } quality)
 					{
 						lastQuality = quality;
@@ -65,26 +61,9 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 			)
 			.DisposeWith(Disposables);
 
-		this.WhenChanged(static viewModel => viewModel.IsCustomQuality, static viewModel => viewModel.CustomQnText, static (isCustom, text) => isCustom && !string.IsNullOrWhiteSpace(text) && !StreamQuality.TryParse(TrimInput(text), out _))
-			.Subscribe(isInvalid => CustomQnError = isInvalid ? AppLanguage.Current.InvalidQn : null)
-			.DisposeWith(Disposables);
-
-		this.WhenChanged(static viewModel => viewModel.SplitMode)
-			.Map(static mode => mode.As<RecordingSplitMode>())
-			.Subscribe(mode => (IsSplitByDuration, IsSplitBySize) = (mode is RecordingSplitMode.Duration, mode is RecordingSplitMode.Size))
-			.DisposeWith(Disposables);
-
 		this.WhenChanged(static viewModel => viewModel.RoomIdText)
-			.Subscribe
-			(text =>
-				{
-					RoomIdError = string.IsNullOrWhiteSpace(text) || TryParseRoomId(text, out _) ? null : AppLanguage.Current.InvalidRoomId;
-					ShowError(null);
-				}
-			)
+			.Subscribe(_ => Error = null)
 			.DisposeWith(Disposables);
-
-		OnLanguageChanged(() => ErrorMessage = _error?.DisplayText);
 	}
 
 	public bool IsNew { get; }
@@ -103,14 +82,10 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 
 	public IObservable<bool> CanSave { get; }
 
-	[Reactive]
+	[Reactive(nameof(RoomIdError))]
 	public partial string RoomIdText { get; set; }
 
-	[Reactive]
-	public partial string? RoomIdError { get; private set; }
-
-	[Reactive]
-	public partial string? ErrorMessage { get; private set; }
+	public string? RoomIdError => string.IsNullOrWhiteSpace(RoomIdText) || TryParseRoomId(RoomIdText, out _) ? null : AppLanguage.Current.InvalidRoomId;
 
 	[Reactive]
 	public partial bool IsRecordingEnabled { get; set; }
@@ -124,19 +99,17 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 	[Reactive]
 	public partial decimal? DanmakuOffsetSeconds { get; set; }
 
-	public string DanmakuOffsetPlaceholder { get; }
+	public string DanmakuOffsetPlaceholder => AppLanguage.Current.InheritValue.ToString(_globalDanmakuOffsetSeconds.ToString("0.###", AppLanguage.FormatCulture));
 
-	[Reactive]
+	[Reactive(nameof(IsCustomQuality), nameof(CustomQnError))]
 	public partial QualityOption SelectedQuality { get; set; }
 
-	[Reactive]
+	[Reactive(nameof(CustomQnError))]
 	public partial string CustomQnText { get; set; }
 
-	[Reactive]
-	public partial bool IsCustomQuality { get; private set; }
+	public bool IsCustomQuality => SelectedQuality.Quality is null;
 
-	[Reactive]
-	public partial string? CustomQnError { get; private set; }
+	public string? CustomQnError => string.IsNullOrWhiteSpace(CustomQnText) || ParseQuality(SelectedQuality, CustomQnText) is not null ? null : AppLanguage.Current.InvalidQn;
 
 	[Reactive]
 	public partial ChoiceOption ConvertToMp4 { get; set; }
@@ -144,8 +117,12 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 	[Reactive]
 	public partial ChoiceOption DeleteAfterConvert { get; set; }
 
-	[Reactive]
+	[Reactive(nameof(IsSplitByDuration), nameof(IsSplitBySize))]
 	public partial ChoiceOption SplitMode { get; set; }
+
+	public bool IsSplitByDuration => SplitMode.Value is RecordingSplitMode.Duration;
+
+	public bool IsSplitBySize => SplitMode.Value is RecordingSplitMode.Size;
 
 	[Reactive]
 	public partial decimal SplitDurationMinutes { get; set; }
@@ -155,12 +132,6 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 
 	[Reactive]
 	public partial ChoiceOption SplitOnTitleChange { get; set; }
-
-	[Reactive]
-	public partial bool IsSplitByDuration { get; private set; }
-
-	[Reactive]
-	public partial bool IsSplitBySize { get; private set; }
 
 	[Reactive]
 	public partial bool OverrideCodecPriority { get; set; }
@@ -182,6 +153,14 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 
 	[Reactive]
 	public partial decimal StreamIdleTimeoutSeconds { get; set; }
+
+	protected override void RefreshLanguage()
+	{
+		base.RefreshLanguage();
+		this.RaisePropertyChanged(nameof(RoomIdError));
+		this.RaisePropertyChanged(nameof(CustomQnError));
+		this.RaisePropertyChanged(nameof(DanmakuOffsetPlaceholder));
+	}
 
 	[ReactiveCommand(CanExecute = nameof(CanSave))]
 	private async Task SaveAsync(CancellationToken cancellationToken)
@@ -214,7 +193,7 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 			StreamIdleTimeout = TimeSpan.FromSeconds((double)StreamIdleTimeoutSeconds)
 		};
 
-		ShowError(null);
+		Error = null;
 		IsBusy = true;
 
 		try
@@ -228,17 +207,12 @@ public sealed partial class RoomEditorViewModel : DialogViewModel<RoomSettingsDt
 		}
 		catch (Exception exception) when (exception is not OperationCanceledException)
 		{
-			ShowError(ExceptionFailure.Of(exception));
+			Error = ExceptionFailure.Of(exception);
 		}
 		finally
 		{
 			IsBusy = false;
 		}
-	}
-
-	private void ShowError(ILocalizedFailure? failure)
-	{
-		(_error, ErrorMessage) = (failure, failure?.DisplayText);
 	}
 
 	private static bool TryParseRoomId(string? text, out long roomId)

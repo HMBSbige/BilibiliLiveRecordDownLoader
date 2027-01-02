@@ -6,9 +6,15 @@ public abstract partial class DialogViewModel : ViewModelBase
 	{
 		CanDismiss = this.WhenChanged(static viewModel => viewModel.IsBusy).Map(static isBusy => !isBusy);
 		DismissDialogCommand.DisposeWith(Disposables);
+		OnLanguageChanged(RefreshLanguage);
 	}
 
 	public abstract string Title { get; }
+
+	[Reactive(nameof(ErrorMessage))]
+	protected partial ILocalizedFailure? Error { get; set; }
+
+	public string? ErrorMessage => Error?.DisplayText;
 
 	// 提交进行中不能关闭，否则提交仍会生效且失败原因无处显示
 	[Reactive]
@@ -21,6 +27,12 @@ public abstract partial class DialogViewModel : ViewModelBase
 	}
 
 	public abstract void Dismiss();
+
+	protected virtual void RefreshLanguage()
+	{
+		this.RaisePropertyChanged(nameof(Title));
+		this.RaisePropertyChanged(nameof(ErrorMessage));
+	}
 
 	[ReactiveCommand(CanExecute = nameof(CanDismiss))]
 	private void DismissDialog()

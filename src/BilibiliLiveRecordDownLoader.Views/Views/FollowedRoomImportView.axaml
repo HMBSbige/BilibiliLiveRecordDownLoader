@@ -24,11 +24,11 @@
 
     <DockPanel>
         <StackPanel Classes="form dialogFooter">
-            <Border Classes="errorBanner" IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <Border Classes="errorBanner" DataContext="{Binding ErrorMessage}" IsVisible="{Binding Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                     <ic:FluentIcon Grid.Column="0" Icon="ErrorCircle" />
                     <ScrollViewer Grid.Column="1" MaxHeight="96">
-                        <SelectableTextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" />
+                        <SelectableTextBlock Text="{Binding}" TextWrapping="Wrap" />
                     </ScrollViewer>
                 </Grid>
             </Border>
