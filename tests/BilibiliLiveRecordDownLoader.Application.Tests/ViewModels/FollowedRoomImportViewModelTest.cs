@@ -71,6 +71,25 @@ public sealed class FollowedRoomImportViewModelTest
 	}
 
 	[Test]
+	public async Task RoomsArrivingAfterSelectAllStartUnselectedAsync()
+	{
+		using FollowedRoomImportViewModel dialog = new(new FakeRoomAppService(Followed), new RecordingNotifications(), static () => { });
+		using IDisposable subscription = dialog.WhenChanged(static dialog => dialog.HasSelectableVisibleRooms)
+			.Keep(static selectable => selectable)
+			.Take(1)
+			.Subscribe(_ => dialog.AreAllVisibleSelected = true);
+
+		dialog.OnOpened();
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(dialog.SelectedCount).IsEqualTo(1);
+			await Assert.That(dialog.VisibleRooms[0].IsSelected).IsTrue();
+			await Assert.That(dialog.AreAllVisibleSelected).IsNull();
+		}
+	}
+
+	[Test]
 	public async Task AddedRoomsCannotBeSelectedAsync()
 	{
 		using FollowedRoomImportViewModel dialog = Open(new FakeRoomAppService(Followed));
@@ -129,7 +148,9 @@ public sealed class FollowedRoomImportViewModelTest
 		};
 		using FollowedRoomImportViewModel dialog = Open(rooms);
 
-		Select(dialog, 6154037, 7777);
+		dialog.AreAllVisibleSelected = true;
+		List<int> selectionCounts = [];
+		using IDisposable subscription = dialog.WhenChanged(static dialog => dialog.SelectedCount).Subscribe(selectionCounts.Add);
 		await dialog.ImportCommand.Execute().ToTask(cancellationToken);
 
 		FollowedRoomItemViewModel skipped = dialog.VisibleRooms.Single(static room => room.RoomId is 6154037);
@@ -140,6 +161,8 @@ public sealed class FollowedRoomImportViewModelTest
 			await Assert.That(dialog.ErrorMessage).Contains(AppLanguage.Current.NamedReason.ToString("其他", "boom"));
 			await Assert.That(skipped.IsAdded).IsTrue();
 			await Assert.That(SelectedRoomIds(dialog)).IsEquivalentTo([7777L]);
+			await Assert.That(selectionCounts).IsEquivalentTo([3, 1], CollectionOrdering.Matching);
+			await Assert.That(dialog.AreAllVisibleSelected).IsTrue();
 		}
 	}
 

@@ -7,9 +7,7 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 	private readonly Action _showLogin;
 	private readonly RoomSettingsDto _defaults = new() { RoomId = 0 };
 	private readonly List<FollowedRoomItemViewModel> _rooms = [];
-	private bool? _areAllVisibleSelected = false;
-	private bool _isSelectingVisible;
-	private ILocalizedFailure? _loadError;
+	private bool _isUpdatingSelection;
 
 	public FollowedRoomImportViewModel(IRoomAppService roomAppService, INotificationService notifications, Action showLogin)
 	{
@@ -27,8 +25,7 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 			.Subscribe(_ => ApplyFilter())
 			.DisposeWith(Disposables);
 
-		OnLanguageChanged(UpdateTexts);
-		UpdateTexts();
+		UpdateSummary();
 
 		ImportCommand.DisposeWith(Disposables);
 		ReloadCommand.DisposeWith(Disposables);
@@ -37,11 +34,11 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 
 	public override string Title => AppLanguage.Current.ImportFollowedRooms;
 
-	public ObservableCollection<FollowedRoomItemViewModel> VisibleRooms { get; } = [];
+	public RangeObservableCollection<FollowedRoomItemViewModel> VisibleRooms { get; } = [];
 
 	public IObservable<bool> CanImport { get; }
 
-	[Reactive]
+	[Reactive(nameof(IsLoading), nameof(IsEmpty))]
 	public partial FollowedRoomLoadState State { get; private set; }
 
 	[Reactive]
@@ -56,55 +53,57 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 	[Reactive]
 	public partial bool IsNotificationEnabled { get; set; }
 
-	[Reactive]
+	[Reactive(nameof(IsEmpty))]
 	public partial bool HasRooms { get; private set; }
 
-	[Reactive]
-	public partial bool IsLoading { get; private set; }
+	public bool IsLoading => State is FollowedRoomLoadState.Loading;
 
-	[Reactive]
-	public partial bool IsEmpty { get; private set; }
+	public bool IsEmpty => State is FollowedRoomLoadState.Loaded && !HasRooms;
 
 	[Reactive]
 	public partial bool HasVisibleRooms { get; private set; }
 
-	[Reactive]
-	public partial bool HasSelectableVisibleRooms { get; private set; }
+	[Reactive(nameof(HasSelectableVisibleRooms), nameof(AreAllVisibleSelected))]
+	private partial (bool AnySelected, bool AnyUnselected) VisibleSelection { get; set; }
 
-	[Reactive]
+	public bool HasSelectableVisibleRooms => VisibleSelection is not (false, false);
+
+	[Reactive(nameof(ImportText))]
 	public partial int SelectedCount { get; private set; }
 
-	[Reactive]
-	public partial string ImportText { get; private set; } = string.Empty;
+	public string ImportText => SelectedCount is 0 ? AppLanguage.Current.Import : AppLanguage.Current.ImportCount.ToString(SelectedCount.ToString(CultureInfo.CurrentCulture));
 
 	[Reactive]
 	public partial string? SummaryText { get; private set; }
 
-	[Reactive]
-	public partial string? LoadError { get; private set; }
+	[Reactive(nameof(LoadError))]
+	private partial ILocalizedFailure? LoadFailure { get; set; }
+
+	public string? LoadError => LoadFailure?.DisplayText;
 
 	public bool? AreAllVisibleSelected
 	{
-		get => _areAllVisibleSelected;
+		get => VisibleSelection switch
+		{
+			(false, _) => false,
+			(true, false) => true,
+			(true, true) => null
+		};
 		set
 		{
-			_isSelectingVisible = true;
-
-			try
+			ChangeSelection(() =>
 			{
 				foreach (FollowedRoomItemViewModel room in VisibleRooms)
 				{
 					room.IsSelected = value is true;
 				}
-			}
-			finally
-			{
-				_isSelectingVisible = false;
-			}
+			});
 
-			UpdateSelection();
 			// 复选框自己切换后的值可能与实际选中状态不同，比如可见的房间都已添加
-			this.RaisePropertyChanged();
+			if (value != AreAllVisibleSelected)
+			{
+				this.RaisePropertyChanged();
+			}
 		}
 	}
 
@@ -145,23 +144,21 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 			IReadOnlyList<RoomAddResult> results = await _roomAppService.AddRangeAsync([.. selected.Select(room => settings with { RoomId = room.RoomId })], cancellationToken);
 			List<(string RoomName, RoomLookupFailure Failure)> failures = [];
 
-			foreach ((FollowedRoomItemViewModel room, RoomAddResult result) in selected.Zip(results))
+			ChangeSelection(() =>
 			{
-				RoomLookupFailure? failure = result switch
+				foreach ((FollowedRoomItemViewModel room, RoomAddResult result) in selected.Zip(results))
 				{
-					RoomAddResult.Added or RoomAddResult.Skipped => null,
-					RoomAddResult.Failed failed => failed.Failure
-				};
-
-				if (failure is null)
-				{
-					room.MarkAdded();
+					switch (result)
+					{
+						case RoomAddResult.Added or RoomAddResult.Skipped:
+							room.MarkAdded();
+							break;
+						case RoomAddResult.Failed failed:
+							failures.Add((room.DisplayName, failed.Failure));
+							break;
+					}
 				}
-				else
-				{
-					failures.Add((room.DisplayName, failure));
-				}
-			}
+			});
 
 			int added = results.Count(static result => result is RoomAddResult.Added);
 
@@ -176,8 +173,7 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 				return;
 			}
 
-			Error = new ImportFailures([.. failures]);
-			UpdateSelection();
+			Error = new ImportFailures(failures);
 		}
 		// 房间服务只在房间已经随退出停止时抛这个异常，程序马上就关，不留提示
 		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -196,24 +192,32 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 	private async Task LoadAsync(CancellationToken cancellationToken)
 	{
 		ClearRooms();
-		ShowLoadError(null);
+		LoadFailure = null;
 		Error = null;
 		State = FollowedRoomLoadState.Loading;
-		UpdateTexts();
+		UpdateSummary();
 
 		try
 		{
+			Action onSelectionChanged = UpdateSelection;
 			await foreach (FollowedRoomDto dto in _roomAppService.GetFollowedRoomsAsync(cancellationToken))
 			{
-				FollowedRoomItemViewModel room = new(dto, OnSelectionChanged);
+				FollowedRoomItemViewModel room = new(dto, onSelectionChanged);
 				_rooms.Add(room);
+				HasRooms = true;
 
-				if (Matches(room))
+				if (room.Matches(SearchText))
 				{
 					VisibleRooms.Add(room);
+					HasVisibleRooms = true;
+
+					if (!room.IsAdded)
+					{
+						VisibleSelection = (VisibleSelection.AnySelected, true);
+					}
 				}
 
-				UpdateTexts();
+				UpdateSummary();
 			}
 
 			State = FollowedRoomLoadState.Loaded;
@@ -226,52 +230,55 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 		catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
 		{
 			ClearRooms();
-			ShowLoadError(ExceptionFailure.Of(exception));
+			LoadFailure = ExceptionFailure.Of(exception);
 			State = FollowedRoomLoadState.Failed;
 		}
 
-		UpdateTexts();
+		UpdateSummary();
 	}
 
 	private void ClearRooms()
 	{
 		_rooms.Clear();
 		VisibleRooms.Clear();
+		HasRooms = false;
+		HasVisibleRooms = false;
+		VisibleSelection = default;
+		SelectedCount = 0;
 	}
 
 	private void ApplyFilter()
 	{
-		VisibleRooms.Clear();
+		VisibleRooms.Reset(_rooms.Where(room => room.Matches(SearchText)));
+		HasVisibleRooms = VisibleRooms.Count > 0;
+		UpdateVisibleSelection();
+	}
 
-		foreach (FollowedRoomItemViewModel room in _rooms.Where(Matches))
+	private void ChangeSelection(Action change)
+	{
+		_isUpdatingSelection = true;
+
+		try
 		{
-			VisibleRooms.Add(room);
+			change();
 		}
-
-		UpdateTexts();
-	}
-
-	private bool Matches(FollowedRoomItemViewModel room)
-	{
-		return SearchText?.Trim() is not { Length: > 0 } keyword || room.Matches(keyword);
-	}
-
-	private void OnSelectionChanged()
-	{
-		if (!_isSelectingVisible)
+		finally
 		{
+			_isUpdatingSelection = false;
 			UpdateSelection();
 		}
 	}
 
-	private void UpdateTexts()
+	protected override void RefreshLanguage()
 	{
-		LoadError = _loadError?.DisplayText;
-		HasRooms = _rooms.Count > 0;
-		HasVisibleRooms = VisibleRooms.Count > 0;
-		IsLoading = State is FollowedRoomLoadState.Loading;
-		IsEmpty = State is FollowedRoomLoadState.Loaded && !HasRooms;
+		base.RefreshLanguage();
+		this.RaisePropertyChanged(nameof(LoadError));
+		this.RaisePropertyChanged(nameof(ImportText));
+		UpdateSummary();
+	}
 
+	private void UpdateSummary()
+	{
 		string total = _rooms.Count.ToString(CultureInfo.CurrentCulture);
 		SummaryText = State switch
 		{
@@ -279,40 +286,31 @@ public sealed partial class FollowedRoomImportViewModel : DialogViewModel<bool>
 			FollowedRoomLoadState.Loaded when HasRooms => AppLanguage.Current.FollowedRoomsSummary.ToString(total, _rooms.Count(static room => room.LiveStatus is LiveStatus.Live).ToString(CultureInfo.CurrentCulture)),
 			FollowedRoomLoadState.Loaded or FollowedRoomLoadState.LoginRequired or FollowedRoomLoadState.Failed => null
 		};
-
-		UpdateSelection();
-	}
-
-	private void ShowLoadError(ILocalizedFailure? failure)
-	{
-		(_loadError, LoadError) = (failure, failure?.DisplayText);
 	}
 
 	private void UpdateSelection()
 	{
-		SelectedCount = _rooms.Count(static room => room.IsSelected);
-		ImportText = SelectedCount is 0 ? AppLanguage.Current.Import : AppLanguage.Current.ImportCount.ToString(SelectedCount.ToString(CultureInfo.CurrentCulture));
-
-		FollowedRoomItemViewModel[] selectable = [.. VisibleRooms.Where(static room => !room.IsAdded)];
-		HasSelectableVisibleRooms = selectable.Length > 0;
-
-		bool? areAllVisibleSelected = selectable.Count(static room => room.IsSelected) switch
+		if (!_isUpdatingSelection)
 		{
-			0 => false,
-			var count when count == selectable.Length => true,
-			_ => null
-		};
-
-		if (_areAllVisibleSelected != areAllVisibleSelected)
-		{
-			_areAllVisibleSelected = areAllVisibleSelected;
-			this.RaisePropertyChanged(nameof(AreAllVisibleSelected));
+			SelectedCount = _rooms.Count(static room => room.IsSelected);
+			UpdateVisibleSelection();
 		}
+	}
+
+	private void UpdateVisibleSelection()
+	{
+		VisibleSelection =
+		(
+			SelectedCount > 0 && VisibleRooms.Any(static room => room.IsSelected),
+			VisibleRooms.Any(static room => !room.IsAdded && !room.IsSelected)
+		);
 	}
 
 	// 部分直播间导入失败时，逐个列出名字和原因
 	private sealed record ImportFailures(IReadOnlyList<(string RoomName, RoomLookupFailure Failure)> Rooms) : ILocalizedFailure
 	{
-		public string DisplayText => string.Join(Environment.NewLine, [AppLanguage.Current.RoomsImportFailed.ToString(Rooms.Count.ToString(AppLanguage.FormatCulture)), .. Rooms.Select(static room => AppLanguage.Current.NamedReason.ToString(room.RoomName, room.Failure.DisplayText))]);
+		public string DisplayText => string.Join(Environment.NewLine, Rooms
+			.Select(static room => AppLanguage.Current.NamedReason.ToString(room.RoomName, room.Failure.DisplayText))
+			.Prepend(AppLanguage.Current.RoomsImportFailed.ToString(Rooms.Count.ToString(AppLanguage.FormatCulture))));
 	}
 }

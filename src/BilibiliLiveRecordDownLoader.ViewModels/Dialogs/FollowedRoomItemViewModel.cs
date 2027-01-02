@@ -3,6 +3,7 @@ namespace BilibiliLiveRecordDownLoader.ViewModels.Dialogs;
 public sealed partial class FollowedRoomItemViewModel : ReactiveObject
 {
 	private readonly Action _onSelectionChanged;
+	private readonly string _roomIdText;
 	private readonly string _userName;
 
 	public FollowedRoomItemViewModel(FollowedRoomDto room, Action onSelectionChanged)
@@ -13,9 +14,9 @@ public sealed partial class FollowedRoomItemViewModel : ReactiveObject
 		LiveStatus = room.LiveStatus;
 		IsAdded = room.IsAdded;
 
-		string roomId = RoomId.ToString(CultureInfo.InvariantCulture);
-		DisplayName = _userName.Length > 0 ? _userName : roomId;
-		Subtitle = room.Title.Length > 0 ? $"{roomId} · {room.Title}" : roomId;
+		_roomIdText = RoomId.ToString(CultureInfo.InvariantCulture);
+		DisplayName = _userName.Length > 0 ? _userName : _roomIdText;
+		Subtitle = room.Title.Length > 0 ? $"{_roomIdText} · {room.Title}" : _roomIdText;
 	}
 
 	public long RoomId { get; }
@@ -52,8 +53,9 @@ public sealed partial class FollowedRoomItemViewModel : ReactiveObject
 		IsSelected = false;
 	}
 
-	internal bool Matches(string keyword)
+	internal bool Matches(string? searchText)
 	{
-		return _userName.Contains(keyword, StringComparison.CurrentCultureIgnoreCase) || RoomId.ToString(CultureInfo.InvariantCulture).Contains(keyword, StringComparison.Ordinal);
+		ReadOnlySpan<char> keyword = searchText.AsSpan().Trim();
+		return keyword.IsEmpty || _roomIdText.AsSpan().Contains(keyword, StringComparison.Ordinal) || _userName.AsSpan().Contains(keyword, StringComparison.CurrentCultureIgnoreCase);
 	}
 }
