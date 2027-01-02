@@ -34,13 +34,9 @@ public sealed partial class RoomListViewModel : ViewModelBase
 		SelectedRooms.CollectionChanged += OnSelectionChanged;
 		OnLanguageChanged(UpdateSelection);
 
-		this.WhenChanged(static viewModel => viewModel.SortOrder, static viewModel => viewModel.Filter, static (sortOrder, filter) => (sortOrder, filter))
+		this.WhenChanged(static viewModel => viewModel.SortOrder, static viewModel => viewModel.Filter)
 			.Skip(1)
 			.Subscribe(_ => Arrange())
-			.DisposeWith(Disposables);
-
-		this.WhenChanged(static viewModel => viewModel.SortOrder, static viewModel => viewModel.Filter, static (sortOrder, filter) => sortOrder is RoomSortOrder.Custom && filter is RoomFilter.All)
-			.Subscribe(canReorder => CanReorder = canReorder)
 			.DisposeWith(Disposables);
 
 		AddRoomCommand.DisposeWith(Disposables);
@@ -94,15 +90,14 @@ public sealed partial class RoomListViewModel : ViewModelBase
 	[Reactive]
 	public partial string? SelectionText { get; private set; }
 
-	[Reactive]
+	[Reactive(nameof(CanReorder))]
 	public partial RoomSortOrder SortOrder { get; private set; }
 
-	[Reactive]
+	[Reactive(nameof(CanReorder))]
 	public partial RoomFilter Filter { get; private set; }
 
 	// 只有按自定义顺序显示全部直播间时，列表中的位置才对应自定义顺序
-	[Reactive]
-	public partial bool CanReorder { get; private set; }
+	public bool CanReorder => SortOrder is RoomSortOrder.Custom && Filter is RoomFilter.All;
 
 	[Reactive]
 	public partial string? RecordingSummary { get; private set; }

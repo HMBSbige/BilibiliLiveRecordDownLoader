@@ -41,6 +41,25 @@ public sealed class LogViewModelTest
 	}
 
 	[Test]
+	public async Task LevelAndSortChangesImmediatelyUpdateExistingEntriesAsync()
+	{
+		FakeLogStore store = new();
+		using LogViewModel viewModel = new(store, new PlatformStub());
+		AddEntries(store, 0, 3);
+		viewModel.Refresh();
+
+		viewModel.MinimumLevel = new(LogLevel.Warning);
+		long[] filtered = [.. viewModel.Entries.Select(static entry => entry.Sequence)];
+		((ICommand)viewModel.SortByCommand).Execute(LogSortColumn.Time);
+
+		using (Assert.Multiple())
+		{
+			await Assert.That(filtered).IsEquivalentTo([3L, 2L], CollectionOrdering.Matching);
+			await Assert.That(viewModel.Entries.Select(static entry => entry.Sequence)).IsEquivalentTo([2L, 3L], CollectionOrdering.Matching);
+		}
+	}
+
+	[Test]
 	public async Task OnlyTheNewestEntriesAreKeptAsync()
 	{
 		FakeLogStore store = new();

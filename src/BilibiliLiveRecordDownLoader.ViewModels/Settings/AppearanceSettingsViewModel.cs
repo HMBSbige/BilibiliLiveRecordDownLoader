@@ -24,7 +24,9 @@ public sealed partial class AppearanceSettingsViewModel(ISettingsAppService sett
 		PersistSetting(settingsAppService, this.WhenChanged(static viewModel => viewModel.SelectedLanguage).Map(static language => language?.CultureName), static (current, value) => current with { Language = value });
 		PersistSetting(settingsAppService, this.WhenChanged(static viewModel => viewModel.Theme), static (current, value) => current with { Theme = value });
 
-		Signal.Switch(this.WhenChanged(static viewModel => viewModel.SelectedLanguage).KeepNotNull().Map(ResolveCultures))
+		this.WhenChanged(static viewModel => viewModel.SelectedLanguage)
+			.KeepNotNull()
+			.SwitchMap(ResolveCultures)
 			.Subscribe(cultures => languageService.Apply(cultures.Ui, cultures.Format))
 			.DisposeWith(Disposables);
 

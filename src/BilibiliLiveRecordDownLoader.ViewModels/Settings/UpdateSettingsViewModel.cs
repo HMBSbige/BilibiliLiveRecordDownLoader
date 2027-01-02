@@ -25,10 +25,7 @@ public sealed partial class UpdateSettingsViewModel : ViewModelBase
 		OpenHomepageCommand.DisposeWith(Disposables);
 		OpenConfigDirectoryCommand.DisposeWith(Disposables);
 
-		this.WhenChanged(static viewModel => viewModel.LatestVersion)
-			.Subscribe(_ => UpdateVersionText())
-			.DisposeWith(Disposables);
-		OnLanguageChanged(UpdateVersionText);
+		OnLanguageChanged(() => this.RaisePropertyChanged(nameof(VersionText)));
 	}
 
 	private string CurrentVersion => _updateAppService.CurrentVersion;
@@ -39,11 +36,12 @@ public sealed partial class UpdateSettingsViewModel : ViewModelBase
 	[Reactive]
 	public partial bool IncludePreRelease { get; set; }
 
-	[Reactive]
+	[Reactive(nameof(VersionText))]
 	public partial string? LatestVersion { get; private set; }
 
-	[Reactive]
-	public partial string VersionText { get; private set; } = string.Empty;
+	public string VersionText => LatestVersion is not { Length: > 0 } latest || latest == CurrentVersion
+		? AppLanguage.Current.CurrentVersion.ToString(CurrentVersion)
+		: AppLanguage.Current.CurrentAndLatestVersion.ToString(CurrentVersion, latest);
 
 	internal void ApplySettings(AppSettingsDto settings)
 	{
@@ -99,13 +97,6 @@ public sealed partial class UpdateSettingsViewModel : ViewModelBase
 	private async Task OpenConfigDirectoryAsync()
 	{
 		await _launcher.OpenFolderAsync(ConfigurationConsts.ConfigDirectory);
-	}
-
-	private void UpdateVersionText()
-	{
-		VersionText = LatestVersion is not { Length: > 0 } latest || latest == CurrentVersion
-			? AppLanguage.Current.CurrentVersion.ToString(CurrentVersion)
-			: AppLanguage.Current.CurrentAndLatestVersion.ToString(CurrentVersion, latest);
 	}
 
 	private void ShowResult(UpdateCheckResult result, bool isAutomatic)

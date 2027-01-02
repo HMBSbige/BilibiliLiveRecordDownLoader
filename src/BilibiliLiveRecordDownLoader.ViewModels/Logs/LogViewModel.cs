@@ -30,8 +30,7 @@ public sealed partial class LogViewModel : ViewModelBase
 
 		Signal.Merge
 			(
-				this.WhenChanged(static viewModel => viewModel.MinimumLevel).Skip(1).Map(static _ => RxVoid.Default),
-				this.WhenChanged(static viewModel => viewModel.Sort).Skip(1).Map(static _ => RxVoid.Default),
+				this.WhenChanged(static viewModel => viewModel.MinimumLevel, static viewModel => viewModel.Sort, static (_, _) => RxVoid.Default).Skip(1),
 				this.WhenChanged(static viewModel => viewModel.RoomFilter, static viewModel => viewModel.SearchText, static (_, _) => RxVoid.Default)
 					.Skip(1)
 					.Calm(FilterDelay, RxSchedulers.TaskpoolScheduler)

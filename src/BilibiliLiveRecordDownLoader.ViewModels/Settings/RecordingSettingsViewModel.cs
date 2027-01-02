@@ -22,8 +22,12 @@ public sealed partial class RecordingSettingsViewModel(ISettingsAppService setti
 	[Reactive]
 	public partial bool DeleteAfterConvert { get; set; }
 
-	[Reactive]
+	[Reactive(nameof(IsSplitByDuration), nameof(IsSplitBySize))]
 	public partial RecordingSplitMode SplitMode { get; set; }
+
+	public bool IsSplitByDuration => SplitMode is RecordingSplitMode.Duration;
+
+	public bool IsSplitBySize => SplitMode is RecordingSplitMode.Size;
 
 	[Reactive]
 	public partial decimal SplitDurationMinutes { get; set; }
@@ -37,12 +41,6 @@ public sealed partial class RecordingSettingsViewModel(ISettingsAppService setti
 	[Reactive]
 	public partial bool IncludeTitleInFileName { get; set; }
 
-	[Reactive]
-	public partial bool IsSplitByDuration { get; private set; }
-
-	[Reactive]
-	public partial bool IsSplitBySize { get; private set; }
-
 	internal void ApplySettings(AppSettingsDto settings)
 	{
 		HostSelection = settings.StreamHostSelection;
@@ -55,10 +53,6 @@ public sealed partial class RecordingSettingsViewModel(ISettingsAppService setti
 		IncludeTitleInFileName = settings.IncludeTitleInFileName;
 		CodecPriority.Reset(settings.CodecPriority);
 		FormatPriority.Reset(settings.FormatPriority);
-
-		this.WhenChanged(static viewModel => viewModel.SplitMode)
-			.Subscribe(mode => (IsSplitByDuration, IsSplitBySize) = (mode is RecordingSplitMode.Duration, mode is RecordingSplitMode.Size))
-			.DisposeWith(Disposables);
 
 		PersistSetting(settingsAppService, this.WhenChanged(static viewModel => viewModel.HostSelection), static (current, value) => current with { StreamHostSelection = value });
 		PersistSetting(settingsAppService, this.WhenChanged(static viewModel => viewModel.ConvertToMp4), static (current, value) => current with { ConvertToMp4 = value });

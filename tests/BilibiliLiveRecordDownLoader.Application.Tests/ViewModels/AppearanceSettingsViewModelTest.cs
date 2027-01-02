@@ -51,6 +51,20 @@ public sealed class AppearanceSettingsViewModelTest
 	}
 
 	[Test]
+	public async Task ExplicitLanguageIgnoresSystemChangesUntilFollowingResumesAsync()
+	{
+		using SystemStub system = new("en");
+		using AppearanceSettingsViewModel viewModel = Create(system, null);
+		CultureInfo english = CultureInfo.GetCultureInfo("en");
+
+		viewModel.SelectedLanguage = viewModel.FindLanguage("en");
+		system.ChangeLanguage("zh-CN");
+		viewModel.SelectedLanguage = viewModel.FindLanguage(null);
+
+		await Assert.That(system.Applied).IsEquivalentTo([(english, AppLanguage.SystemCulture), (english, english), (CultureInfo.GetCultureInfo("zh-CN"), AppLanguage.SystemCulture)], CollectionOrdering.Matching);
+	}
+
+	[Test]
 	public async Task SystemLanguageChangeIsAppliedAgainAsync()
 	{
 		using SystemStub system = new("en");
