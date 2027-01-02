@@ -640,7 +640,8 @@ public class HlsStreamSessionTest
 		FakeHttpMessageHandler handler = new(async (request, ct) => request.RequestUri switch
 		{
 			{ Host: "cdn.test", AbsolutePath: var path } when path == PlaylistUri.AbsolutePath => Responses.Text(playlist),
-			{ Host: not "cdn.test" } or { AbsolutePath: "/live-bvc/1/live_2500/2.ts" } => await HangAsync(hung, ct),
+			// 让最后一个分片挂起，避免推进虚拟时间时还有后续分片在预取
+			{ Host: not "cdn.test" } or { AbsolutePath: "/live-bvc/1/live_2500/10.ts" } => await HangAsync(hung, ct),
 			_ => Segment(request)
 		});
 		ShortDelayTimeProvider time = NewTime();
