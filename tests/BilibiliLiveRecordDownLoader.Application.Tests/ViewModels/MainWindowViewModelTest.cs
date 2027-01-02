@@ -5,6 +5,7 @@ using BilibiliLiveRecordDownLoader.Application.Contracts.Media;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Storage;
 using BilibiliLiveRecordDownLoader.Application.Contracts.Updates;
 using BilibiliLiveRecordDownLoader.Application.Tests.Fakes;
+using BilibiliLiveRecordDownLoader.Domain.Shared.Localization;
 using BilibiliLiveRecordDownLoader.ViewModels;
 using BilibiliLiveRecordDownLoader.ViewModels.Dialogs;
 using BilibiliLiveRecordDownLoader.ViewModels.Logs;
@@ -47,14 +48,17 @@ public sealed class MainWindowViewModelTest
 		await using ServiceProvider services = CreateServices(events, new Setup { IsRecording = true });
 		MainWindowViewModel viewModel = services.GetRequiredService<MainWindowViewModel>();
 		Task<bool> editing = viewModel.Dialogs.ShowAsync(new TestDialog());
-		Task<DialogViewModel?> confirmation = viewModel.Dialogs.WhenChanged(static dialogs => dialogs.Current).Keep(static dialog => dialog is ConfirmDialogViewModel).FirstAsync(cancellationToken);
+		Task<ConfirmDialogViewModel> confirmation = viewModel.Dialogs.WhenChanged(static dialogs => dialogs.Current).OfType<ConfirmDialogViewModel>().FirstAsync(cancellationToken);
 
 		Task exiting = viewModel.ExitCommand.Execute().ToTask(cancellationToken);
-		(await confirmation)?.Dismiss();
+		ConfirmDialogViewModel dialog = await confirmation;
+		(string Title, string Message, string Confirm) shown = (dialog.Title, dialog.Message, dialog.ConfirmText);
+		dialog.Dismiss();
 		await exiting;
 
 		using (Assert.Multiple())
 		{
+			await Assert.That(shown).IsEqualTo((AppLanguage.Current.ExitConfirmTitle, AppLanguage.Current.ExitConfirmMessage, AppLanguage.Current.Exit));
 			await Assert.That(await editing.WaitAsync(cancellationToken)).IsFalse();
 			await Assert.That(events).IsEquivalentTo(["ShowMainWindow"]);
 		}

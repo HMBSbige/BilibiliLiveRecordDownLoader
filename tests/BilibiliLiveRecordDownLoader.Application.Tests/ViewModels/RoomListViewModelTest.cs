@@ -129,11 +129,14 @@ public sealed class RoomListViewModelTest
 		Task<ConfirmDialogViewModel> confirmation = dialogs.WhenChanged(static dialogs => dialogs.Current).OfType<ConfirmDialogViewModel>().FirstAsync(cancellationToken);
 
 		Task removing = viewModel.RemoveRoomsCommand.Execute().ToTask(cancellationToken);
-		((ICommand)(await confirmation).ConfirmCommand).Execute(null);
+		ConfirmDialogViewModel dialog = await confirmation;
+		(string Title, string Message, string Confirm) shown = (dialog.Title, dialog.Message, dialog.ConfirmText);
+		((ICommand)dialog.ConfirmCommand).Execute(null);
 		await removing;
 
 		using (Assert.Multiple())
 		{
+			await Assert.That(shown).IsEqualTo((AppLanguage.Current.RemoveRoomsConfirm, $"主播2{Environment.NewLine}主播4", AppLanguage.Current.RemoveRooms));
 			await Assert.That(viewModel.Rooms.Select(static room => room.RoomId)).IsEquivalentTo([1L, 3L, 5L], CollectionOrdering.Matching);
 			await Assert.That(viewModel.SelectedRooms).IsEmpty();
 		}

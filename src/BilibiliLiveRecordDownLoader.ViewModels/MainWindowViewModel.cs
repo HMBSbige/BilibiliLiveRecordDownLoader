@@ -153,7 +153,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
 			Dialogs.Current?.Dismiss();
 
-			if (!await Dialogs.ConfirmAsync(AppLanguage.Current.ExitConfirmTitle, AppLanguage.Current.ExitConfirmMessage, AppLanguage.Current.Exit, true))
+			if (!await Dialogs.ShowAsync(new ExitConfirmation()))
 			{
 				return;
 			}
@@ -170,4 +170,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 			_shell.Shutdown();
 		}
 	}
+}
+
+file sealed class ExitConfirmation : ConfirmDialogViewModel
+{
+	public override string Title => AppLanguage.Current.ExitConfirmTitle;
+
+	public override string Message => AppLanguage.Current.ExitConfirmMessage;
+
+	public override string ConfirmText => AppLanguage.Current.Exit;
 }

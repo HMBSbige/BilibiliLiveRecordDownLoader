@@ -8,9 +8,7 @@
     <DockPanel>
         <StackPanel Classes="toolbar dialogFooter" HorizontalAlignment="Right">
             <Button Command="{Binding DismissDialogCommand}" Content="{Binding Cancel, Source={x:Static l:AppLanguage.Current}}" />
-            <Button IsDefault="True"
-                    Classes.accent="{Binding !IsDestructive}" Classes.critical="{Binding IsDestructive}"
-                    Command="{Binding ConfirmCommand}" Content="{Binding ConfirmText}" />
+            <Button Classes="critical" IsDefault="True" Command="{Binding ConfirmCommand}" Content="{Binding ConfirmText}" />
         </StackPanel>
         <ScrollViewer MaxHeight="360">
             <SelectableTextBlock Text="{Binding Message}" TextWrapping="Wrap" />

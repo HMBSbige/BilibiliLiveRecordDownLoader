@@ -1,23 +1,22 @@
 namespace BilibiliLiveRecordDownLoader.ViewModels.Dialogs;
 
-public sealed partial class ConfirmDialogViewModel : DialogViewModel<bool>
+public abstract partial class ConfirmDialogViewModel : DialogViewModel<bool>
 {
-	public ConfirmDialogViewModel(string title, string message, string confirmText, bool isDestructive)
+	protected ConfirmDialogViewModel()
 	{
-		Title = title;
-		Message = message;
-		ConfirmText = confirmText;
-		IsDestructive = isDestructive;
 		ConfirmCommand.DisposeWith(Disposables);
 	}
 
-	public override string Title { get; }
+	public abstract string Message { get; }
 
-	public string Message { get; }
+	public abstract string ConfirmText { get; }
 
-	public string ConfirmText { get; }
-
-	public bool IsDestructive { get; }
+	protected override void RefreshLanguage()
+	{
+		base.RefreshLanguage();
+		this.RaisePropertyChanged(nameof(Message));
+		this.RaisePropertyChanged(nameof(ConfirmText));
+	}
 
 	[ReactiveCommand]
 	private void Confirm()

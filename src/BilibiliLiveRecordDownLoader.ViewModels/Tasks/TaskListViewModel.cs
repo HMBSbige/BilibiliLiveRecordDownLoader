@@ -93,7 +93,7 @@ public sealed partial class TaskListViewModel : ViewModelBase
 	[ReactiveCommand(CanExecute = nameof(CanCancelAll))]
 	private async Task CancelAllTasksAsync()
 	{
-		if (_taskAppService.HasActiveTasks && await _dialogs.ConfirmAsync(AppLanguage.Current.CancelAllTasks, AppLanguage.Current.CancelAllTasksConfirm, AppLanguage.Current.CancelAllTasks, true))
+		if (_taskAppService.HasActiveTasks && await _dialogs.ShowAsync(new CancelAllTasksConfirmation()))
 		{
 			_taskAppService.CancelAll();
 		}
@@ -104,4 +104,13 @@ public sealed partial class TaskListViewModel : ViewModelBase
 	{
 		_taskAppService.RemoveFinished();
 	}
+}
+
+file sealed class CancelAllTasksConfirmation : ConfirmDialogViewModel
+{
+	public override string Title => AppLanguage.Current.CancelAllTasks;
+
+	public override string Message => AppLanguage.Current.CancelAllTasksConfirm;
+
+	public override string ConfirmText => Title;
 }

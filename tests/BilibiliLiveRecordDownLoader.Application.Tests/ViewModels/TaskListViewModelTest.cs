@@ -48,24 +48,53 @@ public sealed class TaskListViewModelTest
 		using DialogHostViewModel dialogs = new();
 		using TaskListViewModel viewModel = new(tasks, dialogs, new PlatformStub());
 		viewModel.Refresh();
-		Task<DialogViewModel?> confirmation = dialogs.WhenChanged(static dialogs => dialogs.Current).Keep(static dialog => dialog is ConfirmDialogViewModel).FirstAsync(cancellationToken);
+		Task<ConfirmDialogViewModel> confirmation = dialogs.WhenChanged(static dialogs => dialogs.Current).OfType<ConfirmDialogViewModel>().FirstAsync(cancellationToken);
 
 		Task cancelling = viewModel.CancelAllTasksCommand.Execute().ToTask(cancellationToken);
-		DialogViewModel? dialog = await confirmation;
+		ConfirmDialogViewModel dialog = await confirmation;
 		int cancelledBeforeAnswer = tasks.CancelAllCount;
 
-		if (confirmed && dialog is ConfirmDialogViewModel confirm)
+		if (confirmed)
 		{
-			((ICommand)confirm.ConfirmCommand).Execute(null);
+			((ICommand)dialog.ConfirmCommand).Execute(null);
 		}
 		else
 		{
-			dialog?.Dismiss();
+			dialog.Dismiss();
 		}
 
 		await cancelling;
 
 		await Assert.That((cancelledBeforeAnswer, tasks.CancelAllCount)).IsEqualTo((0, confirmed ? 1 : 0));
+	}
+
+	[Test]
+	[NotInParallel]
+	public async Task OpenConfirmationFollowsALanguageSwitchAsync(CancellationToken cancellationToken)
+	{
+		using AppLanguageScope language = new(English, English);
+		FakeTasks tasks = new([Snapshot("a", BackgroundTaskStatus.Running)]) { HasActiveTasks = true };
+		using DialogHostViewModel dialogs = new();
+		using TaskListViewModel viewModel = new(tasks, dialogs, new PlatformStub());
+		viewModel.Refresh();
+		Task<ConfirmDialogViewModel> confirmation = dialogs.WhenChanged(static dialogs => dialogs.Current).OfType<ConfirmDialogViewModel>().FirstAsync(cancellationToken);
+		Task cancelling = viewModel.CancelAllTasksCommand.Execute().ToTask(cancellationToken);
+		ConfirmDialogViewModel dialog = await confirmation;
+		(string Title, string Message, string Confirm) shown = default;
+		using IDisposable subscription = dialog.WhenChanged
+			(
+				static dialog => dialog.Title,
+				static dialog => dialog.Message,
+				static dialog => dialog.ConfirmText,
+				static (title, message, confirm) => (title, message, confirm)
+			)
+			.Subscribe(text => shown = text);
+
+		AppLanguage.SetCurrent(Chinese, Chinese);
+		dialog.Dismiss();
+		await cancelling;
+
+		await Assert.That(shown).IsEqualTo((AppLanguage.Current.CancelAllTasks, AppLanguage.Current.CancelAllTasksConfirm, AppLanguage.Current.CancelAllTasks));
 	}
 
 	// 语言是进程级的；期望文本要在切换之后再取

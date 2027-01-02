@@ -28,11 +28,6 @@ public sealed partial class DialogHostViewModel : ViewModelBase
 		}
 	}
 
-	public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool isDestructive)
-	{
-		return ShowAsync(new ConfirmDialogViewModel(title, message, confirmText, isDestructive));
-	}
-
 	public override void Dispose()
 	{
 		Current?.Dismiss();

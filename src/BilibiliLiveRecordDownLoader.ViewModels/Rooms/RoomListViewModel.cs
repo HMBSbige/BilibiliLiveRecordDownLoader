@@ -168,7 +168,7 @@ public sealed partial class RoomListViewModel : ViewModelBase
 		RoomItemViewModel[] rooms = [.. SelectedRooms];
 		string names = string.Join(Environment.NewLine, rooms.Select(static room => room.DisplayName));
 
-		if (rooms.Length > 0 && await _dialogs.ConfirmAsync(AppLanguage.Current.RemoveRoomsConfirm, names, AppLanguage.Current.RemoveRooms, true))
+		if (rooms.Length > 0 && await _dialogs.ShowAsync(new RemoveRoomsConfirmation(names)))
 		{
 			await _roomAppService.RemoveAsync([.. rooms.Select(static room => room.RoomId)], cancellationToken);
 			Sync();
@@ -507,4 +507,13 @@ public sealed partial class RoomListViewModel : ViewModelBase
 
 		base.Dispose();
 	}
+}
+
+file sealed class RemoveRoomsConfirmation(string names) : ConfirmDialogViewModel
+{
+	public override string Title => AppLanguage.Current.RemoveRoomsConfirm;
+
+	public override string Message => names;
+
+	public override string ConfirmText => AppLanguage.Current.RemoveRooms;
 }
