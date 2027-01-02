@@ -35,8 +35,8 @@ public sealed partial class DesktopHost
 	public static void FinishShutdown(TimeSpan timeout)
 	{
 		// 超时后容器可能正在后台释放，那时已无法再解析服务
-		IAppConfigWriter? configWriter = AppLocator.Current.GetService<IAppConfigWriter>();
-		ILogger logger = AppLocator.Current.GetService<ILogger<DesktopHost>>() ?? NullLogger<DesktopHost>.Instance;
+		IAppConfigWriter? configWriter = AppLocator.GetService<IAppConfigWriter>();
+		ILogger logger = AppLocator.GetService<ILogger<DesktopHost>>() ?? NullLogger<DesktopHost>.Instance;
 
 		if (!TryStop(logger, timeout))
 		{
@@ -71,7 +71,7 @@ public sealed partial class DesktopHost
 	{
 		try
 		{
-			if (AppLocator.Current.GetService<IAppLifecycleService>() is { } lifecycle)
+			if (AppLocator.GetService<IAppLifecycleService>() is { } lifecycle)
 			{
 				await lifecycle.StopAsync();
 			}

@@ -10,7 +10,7 @@ public static class AppBuilderExtensions
 		(
 			services =>
 			{
-				AppLocator.CurrentMutable.UseSerilogFullLogger(Log.Logger);
+				AppLocator.CurrentMutable.UseSerilogFullLogger();
 				services.AddViews(startupOptions, logStore);
 			},
 			withResolver: static provider =>
